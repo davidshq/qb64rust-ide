@@ -1,0 +1,35 @@
+[package]
+name = "qb64rust-ide"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "A prototype of a beginner's IDE for QB64Rust, native Rust on gpui"
+
+[dependencies]
+# One dependency for the window, the controls and the code editor. `tree-sitter` is the feature the editor needs.
+gpui-kit = { version = "1", features = ["tree-sitter"] }
+# The same version gpui-kit's editor traits speak; `proposed` holds the inline completion types they name.
+lsp-types = { version = "0.97", features = ["proposed"] }
+anyhow = "1"
+serde = "1"
+serde_json = "1"
+smol = "2"
+# The editor paints colors and error underlines only for a language with a tree-sitter grammar. There is no BASIC
+# grammar, so `qb64` borrows the JSON one gpui-kit already builds in, with no highlights (`highlight::register`).
+# Same versions as gpui-kit's, so nothing new is built.
+tree-sitter = "0.27"
+tree-sitter-json = "0.24"
+
+[features]
+# gpui-kit's driver: a debug build started with GPUI_KIT_DRIVER takes input and screenshots from a script.
+driver = ["gpui-kit/driver"]
+
+[dev-dependencies]
+gpui-kit = { version = "1", features = ["tree-sitter", "test-support"] }
+
+# The driver runs only with debug assertions on. This profile keeps release's optimization with them on, so the
+# driver can time the editor near release speed: `cargo build --profile driver --features driver`.
+[profile.driver]
+inherits = "release"
+debug-assertions = true

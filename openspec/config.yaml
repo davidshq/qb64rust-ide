@@ -1,0 +1,40 @@
+schema: spec-driven
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+context: |
+  A prototype of a beginner's IDE for QB64Rust, the repository ..\QB64Rust beside this one. It exists to answer
+  the questions of QB64Rust's study 72 (docs\studies\72-own-ide.md, section 9); a design names which question
+  each piece answers. The language server, compiler and debug adapter are QB64Rust's own programs, run over
+  pipes: what the window needs from them that they lack is a change in QB64Rust, not a copy here.
+  QB64Rust's project rules (its AGENTS.md and docs\rules\) hold here too, and its writing rules most of all.
+  Windows first.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

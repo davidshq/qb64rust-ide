@@ -1,0 +1,4 @@
+# gpui 0.3.0 does not build with Rust 1.99: its macros use `str::trim_prefix`.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
