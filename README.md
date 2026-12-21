@@ -1,12 +1,15 @@
 # qb64rust-ide
 
-A prototype of a beginner's IDE for [QB64Rust](https://github.com/davidshq/QB64Rust): one window with an editor,
-a Run button, help beside the code and the errors in one place. It is native Rust, drawn by
+An IDE for [QB64Rust](https://github.com/davidshq/QB64Rust), for anyone who writes BASIC. Today it is a
+prototype: one window with an editor, a Run button, help beside the code and the errors in one place. It is
+native Rust, drawn by
 [gpui](https://github.com/zed-industries/gpui) with the code editor of
 [gpui-kit](https://github.com/longbridge/gpui-component).
 
-It is the prototype that QB64Rust's study 72 (`docs/studies/72-own-ide.md`, "An IDE of our own") recommends,
-and it exists to answer that study's questions. It is not a product.
+It began as the prototype that QB64Rust's study 72 ("An IDE of our own", in its `docs/studies/archive/`)
+recommends, and it answered that study's questions. It has no release yet. Who the IDE is for, what it looks
+like, its whole feature list and the order it is built in: `docs/studies/01-the-ide.md`, with mockups in
+`docs/studies/01-mockups/index.html`. Its decisions: `docs/DECISIONS.md`.
 
 ## What it does
 

@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The QB64Rust IDE: mockups (study 01)</title>
+<style>
+  :root {
+    --page: #e9ebef; --ink: #1c2430; --dim: #6a7585; --note: #3a4350;
+    --win: #ffffff; --chrome: #f3f5f8; --line: #d5dae2; --text: #1c2430; --muted: #7b8696;
+    --accent: #1f6feb; --accent-ink: #ffffff; --sel: #dbe9ff; --hover: #eaeef4;
+    --ok: #1a7f37; --err: #cf222e; --warn: #9a6700; --cur: #fff3b0;
+    --kw: #0a3fbf; --str: #a3401c; --com: #5c7a3a; --num: #7a3e9d; --fn: #875a00;
+  }
+  body.dark {
+    --win: #1e2127; --chrome: #262a31; --line: #3a404a; --text: #d7dbe2; --muted: #8d96a5;
+    --accent: #4c8dff; --sel: #2d4a78; --hover: #30353e;
+    --ok: #57c27a; --err: #ff6b6b; --warn: #e0b341; --cur: #5a4e12;
+    --kw: #7fb0ff; --str: #e7a27e; --com: #8fb573; --num: #cf9be8; --fn: #e6c66a;
+  }
+  body.blue {
+    --win: #0000a8; --chrome: #a8a8a8; --line: #6f6f6f; --text: #e8e8e8; --muted: #b9c0ff;
+    --accent: #00a8a8; --accent-ink: #000; --sel: #0038d8; --hover: #c4c4c4;
+    --ok: #54fc54; --err: #fc5454; --warn: #fcfc54; --cur: #a85400;
+    --kw: #ffffff; --str: #fcfc54; --com: #a8a8a8; --num: #54fcfc; --fn: #54fc54;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  header, main { max-width: 1320px; margin: 0 auto; padding: 0 26px; }
+  header { padding-top: 20px; }
+  h1 { font-size: 21px; margin: 0 0 4px; }
+  header p { margin: 0 0 12px; color: var(--note); max-width: 980px; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #c3c9d3; }
+  nav button { font: inherit; background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 11px;
+    color: var(--dim); cursor: pointer; text-align: left; }
+  nav button.on { color: var(--ink); border-bottom-color: #1f6feb; font-weight: 600; }
+  nav button small { display: block; font-weight: 400; font-size: 11px; color: var(--dim); }
+  .themes { float: right; font-size: 12px; color: var(--dim); margin-top: 6px; }
+  .themes button { font: inherit; font-size: 12px; border: 1px solid #b9c0cc; background: #fff; border-radius: 4px;
+    padding: 2px 9px; margin-left: 4px; cursor: pointer; }
+  .themes button.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  main { padding-top: 16px; padding-bottom: 60px; }
+  section { display: none; }
+  section.on { display: block; }
+  h2 { font-size: 17px; margin: 0 0 4px; }
+  .what { margin: 0 0 12px; color: var(--note); max-width: 1000px; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: #d7f0df; color: #14602b; margin-left: 8px;
+    font-weight: 600; vertical-align: 2px; }
+  .tag.s { background: #dfe7fb; color: #1b3f95; }
+  ol.notes { margin: 16px 0 0; padding: 0; list-style: none; columns: 2; column-gap: 34px; }
+  ol.notes li { break-inside: avoid; margin: 0 0 9px; padding-left: 30px; position: relative; color: var(--note); }
+  ol.notes li b.n { position: absolute; left: 0; top: 1px; }
+  b.n { display: inline-flex; width: 19px; height: 19px; border-radius: 50%; background: #f2b631; color: #111;
+    font: 700 11px/19px "Segoe UI", sans-serif; justify-content: center; flex: none; vertical-align: middle; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+
+  /* The IDE's window */
+  .win { border: 1px solid #9aa3b2; border-radius: 8px; overflow: hidden; background: var(--win); color: var(--text);
+    font-size: 13px; line-height: 1.45; box-shadow: 0 10px 34px #0003; display: flex; flex-direction: column; height: 660px; }
+  .titlebar { height: 30px; background: var(--chrome); display: flex; align-items: center; padding: 0 12px; gap: 10px;
+    font-size: 12.5px; color: #333; border-bottom: 1px solid var(--line); }
+  body.dark .titlebar, body.dark .menubar, body.dark .toolbar, body.dark .tabs, body.dark .ptitle { color: var(--text); }
+  .titlebar .logo { font: 700 10px/1 "Segoe UI"; border: 1.5px solid currentColor; border-radius: 3px; padding: 3px; }
+  .titlebar .wb { margin-left: auto; letter-spacing: 15px; color: #777; }
+  .menubar { height: 27px; background: var(--chrome); display: flex; align-items: center; padding: 0 6px; gap: 2px;
+    border-bottom: 1px solid var(--line); color: #222; }
+  .menubar span { padding: 2px 9px; border-radius: 4px; }
+  .menubar span.open { background: var(--sel); }
+  .toolbar { height: 40px; background: var(--chrome); display: flex; align-items: center; padding: 0 10px; gap: 6px;
+    border-bottom: 1px solid var(--line); color: #222; }
+  .btn { padding: 4px 11px; border: 1px solid var(--line); border-radius: 5px; background: var(--win); color: var(--text);
+    white-space: nowrap; }
+  .btn.go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn.flat { border-color: transparent; background: none; color: inherit; }
+  .btn kbd { font: inherit; opacity: .7; margin-left: 6px; font-size: 11.5px; }
+  .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+  .grow { flex: 1; }
+  .mid { flex: 1; display: flex; min-height: 0; }
+  .left, .right { background: var(--win); display: flex; flex-direction: column; min-height: 0; flex: none; }
+  .left { width: 232px; border-right: 1px solid var(--line); }
+  .right { width: 340px; border-left: 1px solid var(--line); }
+  .center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .ptitle { display: flex; align-items: center; gap: 2px; background: var(--chrome); border-bottom: 1px solid var(--line);
+    padding: 0 6px; height: 29px; font-size: 12px; color: #333; flex: none; }
+  .ptitle span { padding: 4px 9px; border-bottom: 2px solid transparent; }
+  .ptitle span.on { border-bottom-color: var(--accent); font-weight: 600; }
+  .ptitle i { margin-left: auto; font-style: normal; color: var(--muted); padding: 0 4px; }
+  .pbody { padding: 8px 10px; overflow: hidden; flex: 1; }
+  .tabs { display: flex; background: var(--chrome); border-bottom: 1px solid var(--line); height: 30px; flex: none; color: #333; }
+  .tabs span { padding: 5px 14px; border-right: 1px solid var(--line); font-size: 12.5px; }
+  .tabs span.on { background: var(--win); color: var(--text); font-weight: 600; border-bottom: 2px solid var(--accent); }
+  .code { flex: 1; font: 13.5px/1.55 Consolas, "Cascadia Mono", monospace; padding: 8px 0; overflow: hidden; white-space: pre;
+    position: relative; }
+  .code div { padding: 0 12px 0 0; }
+  .code div::before { content: attr(data-n); display: inline-block; width: 44px; text-align: right; padding-right: 14px;
+    color: var(--muted); }
+  .code div.cur { background: var(--cur); }
+  .code div.bp::before { color: #fff; background: var(--err); border-radius: 0 9px 9px 0; }
+  .k { color: var(--kw); font-weight: 600; } .s { color: var(--str); } .c { color: var(--com); } .d { color: var(--num); }
+  .f { color: var(--fn); }
+  .u { text-decoration: underline wavy var(--err); text-underline-offset: 3px; }
+  .hint { color: var(--muted); font-style: italic; }
+  .pop { position: absolute; background: var(--win); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px #0004;
+    font: 13px/1.5 "Segoe UI", sans-serif; white-space: normal; padding: 4px; }
+  .pop div { padding: 2px 10px; border-radius: 4px; }
+  .code .pop, .code .pop div { padding-right: 10px; }
+  .code .pop::before, .pop div::before { content: none; }
+  .pop div.on { background: var(--sel); }
+  .pop small { color: var(--muted); margin-left: 10px; }
+  .bottom { height: 172px; border-top: 1px solid var(--line); display: flex; flex-direction: column; flex: none; }
+  .status { height: 26px; border-top: 1px solid var(--line); background: var(--chrome); display: flex; align-items: center;
+    padding: 0 12px; gap: 18px; font-size: 12.5px; flex: none; color: #333; }
+  body.dark .status { color: var(--text); }
+  .status .ok { color: var(--ok); font-weight: 700; } .status .er { color: var(--err); font-weight: 600; }
+  .status .r { margin-left: auto; color: var(--muted); display: flex; gap: 16px; }
+  .tree div { padding: 1px 4px; white-space: nowrap; border-radius: 3px; }
+  .tree div.on { background: var(--sel); }
+  .tree .i1 { padding-left: 18px; } .tree .i2 { padding-left: 34px; }
+  .tree small, .row small { color: var(--muted); }
+  .row { display: flex; gap: 10px; padding: 2px 4px; border-radius: 3px; white-space: nowrap; }
+  .row.on { background: var(--sel); }
+  .row .w { width: 150px; flex: none; } .row .e { color: var(--err); } .row .g { color: var(--ok); } .row .y { color: var(--warn); }
+  .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+  .help h3 { margin: 0 0 2px; font-size: 18px; } .help p { margin: 6px 0; }
+  .help pre { background: var(--chrome); border: 1px solid var(--line); border-radius: 5px; padding: 7px 9px; margin: 6px 0;
+    font: 12.5px/1.5 Consolas, monospace; color: #222; }
+  body.dark .help pre, body.blue .help pre { color: var(--text); background: #0003; }
+  .help h4 { margin: 12px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+  .form { padding: 18px 26px; overflow: hidden; }
+  .form h3 { margin: 0 0 2px; font-size: 17px; } .form h4 { margin: 10px 0 3px; font-size: 13px; }
+  .form .fr { display: flex; align-items: center; gap: 12px; margin: 5px 0; }
+  .form .fr label { width: 210px; flex: none; }
+  .form .in { border: 1px solid var(--line); border-radius: 4px; padding: 3px 9px; min-width: 210px; background: var(--win); }
+  .form .ck { width: 15px; height: 15px; border: 1px solid var(--muted); border-radius: 3px; display: inline-block;
+    text-align: center; font-size: 11px; line-height: 13px; }
+  .form .ck.y { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .form small { color: var(--muted); }
+  .menus { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .menu { background: #fff; border: 1px solid #b9c0cc; border-radius: 6px; padding: 8px 0; font-size: 13px; }
+  .menu h3 { margin: 0 0 4px; padding: 0 12px 5px; font-size: 13px; border-bottom: 1px solid #dde1e8; }
+  .menu div { display: flex; padding: 1.5px 12px; gap: 8px; }
+  .menu div kbd { margin-left: auto; font: 11.5px "Segoe UI"; color: #7b8696; white-space: nowrap; }
+  .menu div.hr { border-top: 1px solid #e3e6ec; margin: 4px 0; padding: 0; }
+  .menu i { font-style: normal; font-size: 10px; border-radius: 8px; padding: 0 6px; background: #dfe7fb; color: #1b3f95;
+    align-self: center; flex: none; }
+  .menu i.b { background: #d7f0df; color: #14602b; }
+  .menu i.l { background: #eee3d0; color: #7a5200; }
+  .legend { margin: 0 0 12px; color: var(--note); }
+  .legend i { font-style: normal; font-size: 11px; border-radius: 8px; padding: 1px 8px; margin: 0 4px 0 10px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="themes">The window's theme:
+    <button data-t="" class="on">Light</button><button data-t="dark">Dark</button><button data-t="blue">Classic blue</button>
+  </div>
+  <h1>The QB64Rust IDE: mockups</h1>
+  <p>Drawings for the study <code>01-the-ide.md</code>, made on 2026-12-21. They are HTML and CSS, not the IDE.
+  The idea they show: <b>one window that grows with the program.</b> It opens as an empty editor. The panels
+  of a full IDE (files, the debugger, tests, find in files, settings) are all there, and each one shows when it
+  is first used and stays where it was put. The yellow numbers refer to the notes under each drawing.</p>
+  <nav id="nav"></nav>
+</header>
+<main>
+
+<section data-t="1. First start" data-s="An empty editor">
+  <h2>1. First start <span class="tag">step 1</span></h2>
+  <p class="what">What a person sees after the install. No welcome page, no question, no folder to pick. Everything else in
+  these drawings is reached from this window's menus.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> Untitled - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span>Tools</span><span>Help</span> <b class="n">1</b></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="sep"></span>
+      <span class="btn flat">Examples</span><span class="btn flat">Help <kbd>F1</kbd></span> <b class="n">2</b></div>
+    <div class="mid"><div class="center">
+      <div class="code"><div data-n="1"><span class="hint">Type a program and press F5.  Or open an example.</span> <b class="n">3</b></div></div>
+    </div></div>
+    <div class="status"><span></span><span class="r"><span>Line 1, Col 1</span></span> <b class="n">4</b></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>A menu bar, as QBasic, Visual Basic, Xojo and PureBasic have. It is where every command lives, each with its key written beside it. Drawing 9 lists every menu.</li>
+    <li><b class="n">2</b>The toolbar holds only what is used every few minutes, with a word on each button.</li>
+    <li><b class="n">3</b>One grey line, gone at the first key. The program can be run before it is ever saved. F5 runs it with the debugger, which changes nothing on screen unless the program stops at a breakpoint or an error. Ctrl+F5 runs it without the debugger.</li>
+    <li><b class="n">4</b>The status line: empty, "OK", or the first error. Nothing else is on screen until it is asked for.</li>
+  </ol>
+</section>
+
+<section data-t="2. A small program" data-s="Help beside the code">
+  <h2>2. Writing a small program <span class="tag">step 1</span></h2>
+  <p class="what">F1 opened help on the right. A mistake is underlined as it is typed, and the status line says what is wrong.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> guess.bas - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span>Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="sep"></span>
+      <span class="btn flat">Examples</span><span class="btn flat">Help <kbd>F1</kbd></span></div>
+    <div class="mid">
+      <div class="center">
+        <div class="code"><div data-n="1"><span class="k">RANDOMIZE TIMER</span></div><div data-n="2">secret = <span class="k">INT</span>(<span class="k">RND</span> * <span class="d">100</span>) + <span class="d">1</span></div><div data-n="3"><span class="k">DO</span></div><div data-n="4">    <span class="k">INPUT</span> <span class="s">"Your guess"</span>; guess</div><div data-n="5">    <span class="k">IF</span> guess &lt; secret <span class="u"><span class="k">PRINT</span></span> <span class="s">"Too low"</span>   <b class="n">1</b></div><div data-n="6">    <span class="k">IF</span> guess &gt; secret <span class="k">THEN PRINT</span> <span class="s">"Too high"</span></div><div data-n="7"><span class="k">LOOP UNTIL</span> guess = secret</div><div data-n="8"><span class="k">PRI</span></div>
+          <div class="pop" style="left:60px; top:186px; width:330px"><div class="on"><b>PRINT</b><small>writes text to the screen</small></div><div>PRINT USING<small>writes with a format</small></div><div>_PRINTSTRING<small>writes at a pixel position</small></div><div>_PRINTWIDTH<small>the width of a text in pixels</small></div></div>
+          <b class="n" style="position:absolute; left:400px; top:190px">2</b>
+        </div>
+      </div>
+      <div class="right">
+        <div class="ptitle"><span class="on">Help</span><span>Examples</span><i>✕</i> <b class="n">3</b></div>
+        <div class="pbody help">
+          <h3>IF</h3>
+          <p>Runs statements only when a condition is true.</p>
+          <pre>IF condition THEN statement
+IF condition THEN
+    statements
+ELSEIF condition THEN
+    statements
+ELSE
+    statements
+END IF</pre>
+          <h4>Example</h4>
+          <pre>age = 20
+IF age >= 18 THEN PRINT "Adult"</pre>
+          <p><span class="btn go">▶ Run this example</span> <span class="btn">Open as a new program</span> <b class="n">4</b></p>
+          <h4>Prints</h4><pre>Adult</pre>
+          <h4>See also</h4><p>SELECT CASE · ELSEIF · AND · OR</p>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span class="er">Line 5: THEN is missing after the condition of this IF</span> <b class="n">5</b><span class="r"><span>Line 8, Col 4</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>The error is underlined while typing. It comes from the compiler's own parser, through the language server.</li>
+    <li><b class="n">2</b>Completion shows each word with the first sentence of its reference page.</li>
+    <li><b class="n">3</b>The right panel holds what is read beside the code: Help and Examples. It opens on F1 and closes on Esc.</li>
+    <li><b class="n">4</b>Every example on a help page runs, and can be opened to change. The pages ship in the installer, so no network is needed.</li>
+    <li><b class="n">5</b>One place to look. A click goes to the line. When there are several errors, the Problems panel of drawing 3 opens.</li>
+  </ol>
+</section>
+
+<section data-t="3. A large program" data-s="Files, SUBs, problems">
+  <h2>3. A large program <span class="tag s">steps 1 and 4</span></h2>
+  <p class="what">The same window with a folder open: Civil War Strategy, a program of many files. Nothing here was switched
+  on in a settings page. Opening a folder showed the Files panel, a second file showed the tabs, and a build with warnings showed Problems.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> cws.bas - civil-war-strategy - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span>Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="btn">Test</span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="sep"></span>
+      <span class="btn flat">Examples</span><span class="btn flat">Help <kbd>F1</kbd></span><span class="grow"></span>
+      <span class="btn flat">Program: <b>cws.bas</b> ▾</span> <b class="n">1</b></div>
+    <div class="mid">
+      <div class="left">
+        <div class="ptitle"><span>Files</span><span class="on">SUBs</span><i>✕</i> <b class="n">2</b></div>
+        <div class="pbody tree">
+          <div><b>cws.bas</b> <small>main program</small></div>
+          <div class="i1">Main</div><div class="i1">NewGame</div><div class="i1">LoadGame</div>
+          <div><b>battle.bm</b></div>
+          <div class="i1 on">ResolveBattle</div><div class="i1">Casualties&amp;</div><div class="i1">Retreat</div><div class="i1">ShowBattle</div>
+          <div><b>map.bm</b></div>
+          <div class="i1">DrawMap</div><div class="i1">DrawCity</div><div class="i1">Distance%</div>
+          <div><b>armies.bm</b></div>
+          <div class="i1">MoveArmy</div><div class="i1">Supply</div><div class="i1">Recruit</div>
+          <div><b>save.bm</b></div>
+          <div class="i1">SaveGame</div>
+        </div>
+      </div>
+      <div class="center">
+        <div class="tabs"><span>cws.bas</span><span class="on">battle.bm</span><span>map.bm</span><span>qb64rust.toml</span> <b class="n" style="margin:5px">3</b></div>
+        <div class="code"><div data-n="41"><span class="c">' Decides one battle and changes both armies.</span></div><div data-n="42"><span class="k">SUB</span> <span class="f">ResolveBattle</span> (attacker <span class="k">AS</span> Army, defender <span class="k">AS</span> Army)</div><div data-n="43">    <span class="k">DIM</span> odds <span class="k">AS SINGLE</span>, losses <span class="k">AS LONG</span></div><div data-n="44">    odds = attacker.strength / defender.strength</div><div data-n="45">    <span class="k">IF</span> defender.fortified <span class="k">THEN</span> odds = odds * <span class="d">0.6</span></div><div data-n="46">    losses = <span class="f">Casualties&amp;</span>(attacker, odds)</div><div data-n="47">    attacker.strength = attacker.strength - losses</div><div data-n="48">    <span class="k">IF</span> odds &lt; <span class="d">0.5</span> <span class="k">THEN</span> <span class="f">Retreat</span> attacker</div><div data-n="49">    <span class="f">ShowBattle</span> attacker, defender, losses</div><div data-n="50"><span class="k">END SUB</span></div></div>
+        <div class="bottom">
+          <div class="ptitle"><span class="on">Problems 3</span><span>Output</span><span>Find results</span><span>Tests</span><i>✕</i> <b class="n">4</b></div>
+          <div class="pbody">
+            <div class="row"><span class="e">●</span><span class="w mono">armies.bm, line 88</span><span>Supply is called with 3 arguments, and it takes 2</span></div>
+            <div class="row"><span class="y">▲</span><span class="w mono">map.bm, line 12</span><span>oldX is used only once: is it a misspelling?</span></div>
+            <div class="row"><span class="y">▲</span><span class="w mono">battle.bm, line 71</span><span>This line can never run: it follows EXIT SUB</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span class="er">armies.bm, line 88: Supply is called with 3 arguments, and it takes 2</span><span class="r"><span>code page 437</span><span>Line 46, Col 14</span></span> <b class="n">5</b></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>Run always runs the program, whichever file is in front. The server already knows which program an include file belongs to.</li>
+    <li><b class="n">2</b>The left panel holds what is used to move around: Files, the folder's tree, and SUBs, every SUB and FUNCTION of the whole program, as QB64pe's F2 list.</li>
+    <li><b class="n">3</b>Tabs appear with the second file. A program of one file never shows them.</li>
+    <li><b class="n">4</b>The bottom panel holds lists that point into the code: Problems (errors and lint warnings), Output (the build's log and a console program's text), Find results (find in files, find references), Tests.</li>
+    <li><b class="n">5</b>The file's encoding is shown and can be changed: old programs are code page 437, new ones UTF-8.</li>
+  </ol>
+</section>
+
+<section data-t="4. Stepping" data-s="The debugger">
+  <h2>4. Stepping through a program <span class="tag s">step 3</span></h2>
+  <p class="what">F5 ran the program, and it stopped at the breakpoint on line 44. Two steps later it is on line 46. No launch file,
+  no configuration. The panels of drawing 3 give way to the debugger's and come back when the program goes on.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> battle.bm - civil-war-strategy - QB64Rust (paused) <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span class="open">Debug</span><span>Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Continue <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="btn">Into <kbd>F11</kbd></span><span class="btn">Out <kbd>Shift+F11</kbd></span>
+      <span class="btn">Run to cursor</span><span class="btn">■ Stop <kbd>Shift+F5</kbd></span> <b class="n">1</b><span class="grow"></span><span class="btn flat">Help <kbd>F1</kbd></span></div>
+    <div class="mid">
+      <div class="left">
+        <div class="ptitle"><span class="on">Call stack</span><span>Breakpoints</span></div>
+        <div class="pbody tree">
+          <div class="on"><b>ResolveBattle</b> <small>battle.bm 46</small></div>
+          <div>PlayerTurn <small>cws.bas 212</small></div>
+          <div>Main <small>cws.bas 31</small></div> <b class="n">2</b>
+        </div>
+      </div>
+      <div class="center">
+        <div class="tabs"><span>cws.bas</span><span class="on">battle.bm</span></div>
+        <div class="code"><div data-n="42"><span class="k">SUB</span> <span class="f">ResolveBattle</span> (attacker <span class="k">AS</span> Army, defender <span class="k">AS</span> Army)</div><div data-n="43">    <span class="k">DIM</span> odds <span class="k">AS SINGLE</span>, losses <span class="k">AS LONG</span></div><div data-n="44" class="bp">    odds = attacker.strength / defender.strength   <b class="n">3</b></div><div data-n="45">    <span class="k">IF</span> defender.fortified <span class="k">THEN</span> odds = odds * <span class="d">0.6</span></div><div data-n="46" class="cur">    losses = <span class="f">Casualties&amp;</span>(attacker, odds)             <b class="n">4</b></div><div data-n="47">    attacker.strength = attacker.strength - losses</div><div data-n="48">    <span class="k">IF</span> odds &lt; <span class="d">0.5</span> <span class="k">THEN</span> <span class="f">Retreat</span> attacker</div><div data-n="49">    <span class="f">ShowBattle</span> attacker, defender, losses</div><div data-n="50"><span class="k">END SUB</span></div>
+          <div class="pop" style="left:560px; top:60px"><div><b>odds</b> = 0.72 <small>SINGLE</small></div></div>
+        </div>
+        <div class="bottom" style="height:178px">
+          <div class="ptitle"><span>Problems</span><span>Output</span><span class="on">Immediate</span><i>✕</i> <b class="n">6</b></div>
+          <div class="pbody mono">
+            <div>? attacker.strength / defender.strength</div>
+            <div style="color:var(--muted)"> 0.72</div>
+            <div>defender.fortified = 0</div>
+            <div>? Casualties&amp;(attacker, 0.72)</div>
+            <div style="color:var(--muted)"> 5400</div>
+            <div>&gt; <span style="background:var(--text); color:var(--win)"> </span></div>
+          </div>
+        </div>
+      </div>
+      <div class="right">
+        <div class="ptitle"><span class="on">Variables</span><span>Watch</span><span>Help</span> <b class="n">5</b></div>
+        <div class="pbody mono">
+          <div class="row"><span class="w">odds</span><span>0.72</span></div>
+          <div class="row on"><span class="w">losses</span><span>0</span></div>
+          <div class="row"><span class="w">▾ attacker</span><span><small>Army</small></span></div>
+          <div class="row"><span class="w">    name</span><span>"Army of the Potomac"</span></div>
+          <div class="row"><span class="w">    strength</span><span>48000</span></div>
+          <div class="row"><span class="w">    fortified</span><span>0</span></div>
+          <div class="row"><span class="w">▸ defender</span><span><small>Army</small></span></div>
+          <div class="row"><span class="w">▸ SHARED</span><span><small>31 variables</small></span></div>
+          <p style="font-family:'Segoe UI'; color:var(--muted)">Double-click a value to change it.</p>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span>Paused at battle.bm, line 46, in ResolveBattle</span><span class="r"><span>Line 46, Col 5</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>The toolbar becomes the debugger's while a program is paused. The keys are today's common ones: F5 continue, F10 step over, F11 step into, Shift+F11 step out, F9 breakpoint. QB64pe's keys are a key set in the settings.</li>
+    <li><b class="n">2</b>The call stack. A click shows that SUB's line and its variables.</li>
+    <li><b class="n">3</b>A breakpoint: a click in the margin, or F9.</li>
+    <li><b class="n">4</b>The line that runs next. Hovering a name shows its value.</li>
+    <li><b class="n">5</b>Variables in BASIC's terms: a record opens to its members, an array to its elements. Watch holds expressions the user chose. All of it comes from <code>qb64rust dap</code>, which exists.</li>
+    <li><b class="n">6</b>The Immediate tab, as in Visual Basic: type a statement or <code>?</code> and an expression at the paused program. Here it shows the odds, clears a flag and calls a FUNCTION. It needs an evaluator of BASIC expressions in the debug adapter, which is not built (question 10 of the study).</li>
+  </ol>
+</section>
+
+<section data-t="5. Tests and output" data-s="qb64rust test">
+  <h2>5. Tests and output <span class="tag s">step 5</span></h2>
+  <p class="what">A project with <code>_test.bas</code> files gets a Test button and a Tests tab. This is <code>qb64rust test</code>,
+  which exists, with its results as a list.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> battle_test.bas - civil-war-strategy - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span class="open">Run</span><span>Debug</span><span>Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="btn">Test</span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="grow"></span><span class="btn flat">Program: <b>cws.bas</b> ▾</span></div>
+    <div class="mid">
+      <div class="center">
+        <div class="tabs"><span>battle.bm</span><span class="on">battle_test.bas</span></div>
+        <div class="code"><div data-n="1"><span class="k">'$INCLUDE:</span> <span class="s">'battle.bm'</span></div><div data-n="2"></div><div data-n="3"><span class="k">SUB</span> <span class="f">TestFortifiedDefenderCutsTheOdds</span>     <b class="n">1</b></div><div data-n="4">    <span class="k">DIM</span> a <span class="k">AS</span> Army, d <span class="k">AS</span> Army</div><div data-n="5">    a.strength = <span class="d">1000</span>: d.strength = <span class="d">1000</span>: d.fortified = <span class="d">-1</span></div><div data-n="6">    <span class="f">ResolveBattle</span> a, d</div><div data-n="7" class="cur">    <span class="f">AssertEqualInt</span> <span class="d">880</span>, a.strength, <span class="s">"strength"</span></div><div data-n="8"><span class="k">END SUB</span></div></div>
+        <div class="bottom" style="height:210px">
+          <div class="ptitle"><span>Problems</span><span>Output</span><span>Find results</span><span class="on">Tests 11 of 12</span><i>✕</i></div>
+          <div class="pbody">
+            <div class="row"><span class="g">✔</span><span style="width:330px">TestEqualArmiesLoseEqually</span><small>battle_test.bas</small></div>
+            <div class="row on"><span class="e">✘</span><span style="width:330px">TestFortifiedDefenderCutsTheOdds</span><small>line 7: strength: expected 880, got 900</small> <b class="n">2</b></div>
+            <div class="row"><span class="g">✔</span><span style="width:330px">TestRetreatBelowHalfOdds</span><small>battle_test.bas</small></div>
+            <div class="row"><span class="g">✔</span><span style="width:330px">TestDistanceIsSymmetric</span><small>map_test.bas</small></div>
+            <div class="row"><span class="g">✔</span><span style="width:330px">TestSaveThenLoadIsTheSameGame</span><small>save_test.bas</small></div>
+            <p><span class="btn">Run all</span> <span class="btn">Run the failed</span> <span class="btn">Step through this test</span> <b class="n">3</b></p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span class="er">1 of 12 tests failed</span><span class="r"><span>Line 7, Col 5</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>A test is a SUB whose name starts with <code>Test</code>, in a file ending in <code>_test.bas</code>. Nothing is registered anywhere. Tests are for code that does not draw on the screen.</li>
+    <li><b class="n">2</b>A click on a failed test goes to the line that failed.</li>
+    <li><b class="n">3</b>"Step through this test" starts drawing 4 on that test. The Output tab beside it shows the build's log, and the text of a program that writes to a console.</li>
+  </ol>
+</section>
+
+<section data-t="6. Find in files" data-s="And the command list">
+  <h2>6. Find in files, and find a command <span class="tag s">step 4</span></h2>
+  <p class="what">Search across the program's files, with replace. And one box that finds any command or file by typing part of its name,
+  for people who do not want to look through menus.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> armies.bm - civil-war-strategy - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span class="open">Search</span><span>View</span><span>Run</span><span>Debug</span><span>Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="btn">Test</span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="grow"></span><span class="btn flat">Program: <b>cws.bas</b> ▾</span></div>
+    <div class="mid">
+      <div class="center">
+        <div class="tabs"><span>cws.bas</span><span class="on">armies.bm</span></div>
+        <div class="code"><div data-n="84"><span class="k">SUB</span> <span class="f">MoveArmy</span> (a <span class="k">AS</span> Army, target <span class="k">AS INTEGER</span>)</div><div data-n="85">    <span class="k">IF</span> <span class="f">Distance%</span>(a.city, target) &gt; a.moves <span class="k">THEN EXIT SUB</span></div><div data-n="86">    a.city = target</div><div data-n="87">    a.moves = a.moves - <span class="f">Distance%</span>(a.city, target)</div><div data-n="88" class="cur">    <span class="f">Supply</span> a, target</div><div data-n="89"><span class="k">END SUB</span></div>
+          <div class="pop" style="left:210px; top:6px; width:440px">
+            <div style="border:1px solid var(--accent); margin:2px 2px 6px">&gt; ren</div>
+            <div class="on"><b>Ren</b>ame the name under the cursor<small>Edit</small></div>
+            <div>Open <b>rec</b>ent… <small>File</small></div>
+            <div><b>Ren</b>umber the line numbers<small>Tools</small></div>
+            <div>📄 <b>ren</b>der.bm<small>file</small></div>
+          </div>
+          <b class="n" style="position:absolute; left:660px; top:10px">3</b>
+        </div>
+        <div class="bottom" style="height:215px">
+          <div class="ptitle"><span>Problems</span><span>Output</span><span class="on">Find results 7</span><span>Tests</span><i>✕</i></div>
+          <div class="pbody">
+            <p style="margin:0 0 6px"><span class="in" style="border:1px solid var(--line); padding:3px 9px; border-radius:4px">Supply</span>
+              <span class="btn">Replace with…</span> <small style="color:var(--muted)">☑ whole word  ☐ match case  ☑ only this program's files</small> <b class="n">1</b></p>
+            <div class="row"><span class="w mono">armies.bm, line 88</span><span class="mono"><b>Supply</b> a, target</span></div>
+            <div class="row"><span class="w mono">armies.bm, line 102</span><span class="mono">SUB <b>Supply</b> (a AS Army, city AS INTEGER)</span></div>
+            <div class="row"><span class="w mono">cws.bas, line 240</span><span class="mono"><b>Supply</b> armies(i), armies(i).city</span></div>
+            <div class="row"><span class="w mono">cws.bas, line 251</span><span class="mono">' <b>Supply</b> runs once per army per turn</span></div>
+            <p style="margin:6px 0 0; color:var(--muted)">"Find all uses" (Shift+F12) lists the same way, but only real uses of this SUB, from the compiler. <b class="n">2</b></p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span class="ok">OK</span><span class="r"><span>Line 88, Col 5</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>Find in files is a text search over the program's files or the folder.</li>
+    <li><b class="n">2</b>"Find all uses" and Rename ask the language server, so a SUB named <code>Supply</code> is not confused with the word in a comment.</li>
+    <li><b class="n">3</b>The command list (Ctrl+Shift+P). It is a second way to reach what the menus hold, never the only way.</li>
+  </ol>
+</section>
+
+<section data-t="7. Settings" data-s="The program's and the IDE's">
+  <h2>7. Settings <span class="tag s">steps 1 and 4</span></h2>
+  <p class="what">Two pages, both forms. The program's settings are its <code>qb64rust.toml</code>, which the compiler, the
+  formatter and VS Code read too. The IDE's own settings are few.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> Program settings - civil-war-strategy - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span class="open">Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="btn">Test</span><span class="grow"></span><span class="btn flat">Program: <b>cws.bas</b> ▾</span></div>
+    <div class="mid"><div class="center">
+      <div class="tabs"><span>cws.bas</span><span class="on">Program settings</span><span>IDE settings</span></div>
+      <div style="display:flex; flex:1; min-height:0">
+        <div class="form" style="flex:1; border-right:1px solid var(--line)">
+          <h3>Program settings <b class="n">1</b></h3><small>Saved in qb64rust.toml, beside cws.bas. <u>Open the file</u></small>
+          <h4>The program</h4>
+          <div class="fr"><label>Main file</label><span class="in">cws.bas</span></div>
+          <div class="fr"><label>Edition of the language</label><span class="in">qb64pe ▾</span><small>or "next", the modern language</small></div>
+          <div class="fr"><label>Language extensions</label><span><span class="ck y">✓</span> collections  <span class="ck y">✓</span> modules  <span class="ck"></span> enums</span></div>
+          <h4>Building</h4>
+          <div class="fr"><label>Put the program in</label><span class="in">build\</span></div>
+          <div class="fr"><label>Also copy these files</label><span class="in">maps\, sounds\</span></div>
+          <div class="fr"><label>Command line when run from here</label><span class="in">--scenario 1862</span></div>
+          <h4>Warnings <b class="n">2</b></h4>
+          <div class="fr"><label>A name used only once</label><span class="in">on ▾</span></div>
+          <div class="fr"><label>A SUB that nothing calls</label><span class="in">on ▾</span></div>
+          <div class="fr"><label>A label that nothing jumps to</label><span class="in">off ▾</span></div>
+          <h4>Layout of the code</h4>
+          <div class="fr"><label>Keywords</label><span class="in">PRINT (upper) ▾</span></div>
+          <div class="fr"><label>Indent</label><span class="in">4 spaces ▾</span></div>
+        </div>
+        <div class="form" style="width:430px">
+          <h3>IDE settings <b class="n">3</b></h3><small>For this computer, not the program.</small>
+          <h4>Look</h4>
+          <div class="fr"><label style="width:150px">Theme</label><span class="in" style="min-width:150px">Follow Windows ▾</span></div>
+          <div class="fr"><label style="width:150px">Code font</label><span class="in" style="min-width:150px">Cascadia Mono, 14</span></div>
+          <h4>Editing</h4>
+          <div class="fr"><span class="ck y">✓</span> Tidy each line when the cursor leaves it</div>
+          <div class="fr"><span class="ck y">✓</span> Close quotes and brackets</div>
+          <div class="fr"><span class="ck"></span> Save every file before a run without asking</div>
+          <h4>Keys</h4>
+          <div class="fr"><label style="width:150px">Key set</label><span class="in" style="min-width:150px">Common ▾</span></div>
+          <div class="fr"><small>Or "QB64pe". Any key can be changed in the list below.</small></div>
+          <h4>Compiler</h4>
+          <div class="fr"><small>QB64Rust 0.9.0, installed with the IDE. <u>Check for a newer version</u></small></div>
+        </div>
+      </div>
+    </div></div>
+    <div class="status"><span class="ok">OK</span><span class="r"><span>qb64rust.toml saved</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>A form over one file. A program without the file uses the defaults, and the form writes the file at the first change. Nobody has to open it to build.</li>
+    <li><b class="n">2</b>The warnings about likely mistakes that the compiler already has, each on or off.</li>
+    <li><b class="n">3</b>The IDE's own settings fit on half a page. A setting is added when two people have asked for the opposite behaviors, not before.</li>
+  </ol>
+</section>
+
+<section data-t="8. Help and learning" data-s="Reference, tutorial, examples">
+  <h2>8. Help and learning <span class="tag">step 1</span></h2>
+  <p class="what">Help can also fill a tab: the whole reference with its contents, the tutorial's ten chapters, the cookbook
+  and the examples. All of it exists in QB64Rust's <code>docs</code> and ships in the installer.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> Help - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span>Tools</span><span class="open">Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="sep"></span><span class="btn flat">Examples</span><span class="btn flat">Help <kbd>F1</kbd></span></div>
+    <div class="mid">
+      <div class="left" style="width:250px">
+        <div class="ptitle"><span class="on">Contents</span><span>Index</span><span>Search</span> <b class="n">1</b></div>
+        <div class="pbody tree">
+          <div><b>▾ Learn: the tutorial</b></div>
+          <div class="i1">1. A first program</div><div class="i1">2. Variables</div><div class="i1">3. Decisions</div><div class="i1">4. Loops</div>
+          <div class="i1 on">5. A window</div><div class="i1">6. Keys</div><div class="i1">7. The map …</div>
+          <div><b>▸ How do I…: the cookbook</b></div>
+          <div><b>▸ Topics</b></div>
+          <div><b>▾ The language</b></div>
+          <div class="i1">▸ Chapters</div><div class="i1">▸ Every word, A to Z</div><div class="i1">▸ Words by what they do</div>
+          <div><b>▸ Examples</b></div>
+          <div><b>▸ Coming from QBasic or QB64</b></div>
+        </div>
+      </div>
+      <div class="center">
+        <div class="tabs"><span>gem-hunt.bas</span><span class="on">Help: 5. A window</span></div>
+        <div class="pbody help" style="padding:16px 26px">
+          <h3>5. A window</h3>
+          <p>Until now the program wrote text. In this chapter it opens a window of its own and draws in it.</p>
+          <pre>SCREEN _NEWIMAGE(640, 400, 32)
+_TITLE "Gem Hunt"
+CLS , _RGB32(20, 30, 60)
+CIRCLE (320, 200), 40, _RGB32(255, 220, 0)</pre>
+          <p><span class="btn go">▶ Run this</span> <span class="btn">Put it in my program</span> <span class="btn">Open as a new program</span> <b class="n">2</b></p>
+          <p><b>SCREEN</b> with <b>_NEWIMAGE</b> opens a window 640 points wide and 400 high. <u>What is _RGB32?</u> <b class="n">3</b></p>
+          <h4>Try it</h4>
+          <p>Change <code>40</code> to <code>120</code> and run it again. Then draw a second circle beside the first.</p>
+          <p style="color:var(--muted)">◂ 4. Loops     ·     6. Keys ▸</p>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span></span><span class="r"><span>Help is on this computer. No network is used.</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>Contents, an index of every word, and a search of the whole help. QB64pe's Help menu has a contents page, a keyword index and keywords by usage.</li>
+    <li><b class="n">2</b>Code in help is live: it runs, and it can be put into the program being written.</li>
+    <li><b class="n">3</b>A link to a word opens its reference page. F1 on a word in the editor opens the same page beside the code, as in drawing 2.</li>
+  </ol>
+</section>
+
+<section data-t="9. Every menu" data-s="The whole feature list">
+  <h2>9. Every menu</h2>
+  <p class="what">The whole IDE as its menus. This is the list to argue about: what is missing, what should go, and what comes first. The keys are today's common ones; QB64pe's are a key set in the settings.</p>
+  <p class="legend"><i style="background:#d7f0df;color:#14602b">built</i>in the prototype
+    <i style="background:#dfe7fb;color:#1b3f95">1 … 7</i>the step of the study's §8 that builds it
+    <i style="background:#eee3d0;color:#7a5200">later</i>needs a study or a design of its own first</p>
+  <div class="menus">
+    <div class="menu"><h3>File</h3>
+      <div>New program <kbd>Ctrl+N</kbd><i class="b">built</i></div><div>New project… <i>4</i></div><div>Open… <kbd>Ctrl+O</kbd><i class="b">built</i></div>
+      <div>Open folder… <i>4</i></div><div>Open recent ▸ <i>1</i></div><div class="hr"></div>
+      <div>Save <kbd>Ctrl+S</kbd><i class="b">built</i></div><div>Save as… <i>1</i></div><div>Save all <i>1</i></div><div class="hr"></div>
+      <div>Encoding: code page 437 or UTF-8 ▸ <i>1</i></div><div>Convert a QuickBASIC 4.5 binary file <i>6</i></div>
+      <div>Export as HTML or forum text ▸ <i>6</i></div><div>Print… <i>6</i></div><div class="hr"></div><div>Exit</div></div>
+    <div class="menu"><h3>Edit</h3>
+      <div>Undo, Redo <i class="b">built</i></div><div>Cut, Copy, Paste <i class="b">built</i></div><div class="hr"></div>
+      <div>Comment or uncomment <kbd>Ctrl+/</kbd><i>1</i></div><div>Indent, Outdent <i class="b">built</i></div>
+      <div>Format the program <i>1</i></div><div>Rename… <kbd>F2</kbd><i>1</i></div><div>Quick fix… <kbd>Ctrl+.</kbd><i>1</i></div><div>Insert a snippet… <i>1</i></div><div class="hr"></div>
+      <div>Insert a character (ASCII chart)… <i>6</i></div><div>Insert a key code… <kbd>Ctrl+K</kbd><i>6</i></div><div>Insert a color… <i>6</i></div></div>
+    <div class="menu"><h3>Search</h3>
+      <div>Find… <kbd>Ctrl+F</kbd><i class="b">built</i></div><div>Replace… <kbd>Ctrl+H</kbd><i class="b">built</i></div>
+      <div>Find in files… <i>4</i></div><div class="hr"></div>
+      <div>Go to definition <kbd>F12</kbd><i class="b">built</i></div><div>Find all uses <kbd>Shift+F12</kbd><i>1</i></div>
+      <div>Go to a SUB… <kbd>Ctrl+Shift+O</kbd><i>1</i></div><div>Go to line… <kbd>Ctrl+G</kbd><i>1</i></div><div>Go back, Go forward <i>1</i></div><div class="hr"></div>
+      <div>Bookmarks ▸ <i>6</i></div><div>Find a command or file… <i>4</i></div></div>
+    <div class="menu"><h3>View</h3>
+      <div>Files <i>4</i></div><div>SUBs <i>1</i></div><div>Problems <i class="b">built</i></div><div>Output <i>1</i></div>
+      <div>Find results <i>4</i></div><div>Tests <i>5</i></div><div>Immediate <i>3</i></div><div>Help beside the code <i class="b">built</i></div><div class="hr"></div>
+      <div>Split the editor <i>4</i></div><div>Line numbers, Word wrap <i>1</i></div><div>Larger, Smaller text <i>1</i></div>
+      <div>Theme ▸ Light, Dark, Classic blue <i>1</i></div><div>How often each line ran <i>6</i></div><div>The generated C++ <i>6</i></div></div>
+    <div class="menu"><h3>Run</h3>
+      <div>Run, with the debugger <kbd>F5</kbd><i>3</i></div><div>Run without the debugger <kbd>Ctrl+F5</kbd><i class="b">built</i></div><div>Build only <kbd>Ctrl+Shift+B</kbd><i>1</i></div><div>Check without building <i>1</i></div>
+      <div>Run in the browser <i>4</i></div><div class="hr"></div>
+      <div>Run the tests <i>5</i></div><div>Run with a timing report <i class="l">later</i></div><div class="hr"></div>
+      <div>Command line… <i>1</i></div><div>Choose the program ▸ <i>4</i></div><div>Open the program's folder <i>1</i></div>
+      <div>Clean the build files <i>4</i></div></div>
+    <div class="menu"><h3>Debug</h3>
+      <div>Step: start paused at the first line <kbd>F10</kbd><i>3</i></div><div>Continue <kbd>F5</kbd><i>3</i></div><div>Pause <i>3</i></div><div>Step over <kbd>F10</kbd><i>3</i></div>
+      <div>Step into <kbd>F11</kbd><i>3</i></div><div>Step out <kbd>Shift+F11</kbd><i>3</i></div><div>Run to the cursor <kbd>Ctrl+F10</kbd><i>3</i></div><div>Stop <kbd>Shift+F5</kbd><i>3</i></div><div class="hr"></div>
+      <div>Breakpoint on this line <kbd>F9</kbd><i>3</i></div><div>Remove all breakpoints <i>3</i></div><div>Stop where an error happens <i>3</i></div>
+      <div>Variables, Watch, Call stack <i>3</i></div><div>Immediate <i>3</i></div><div>Step through a test <i>5</i></div></div>
+    <div class="menu"><h3>Tools</h3>
+      <div>Program settings <i>4</i></div><div>IDE settings <i>1</i></div><div>Keys… <i>4</i></div><div class="hr"></div>
+      <div>Calculator for BASIC expressions <i>6</i></div><div>Color mixer <i>6</i></div><div>Hear a PLAY string, see a DRAW string <i>6</i></div>
+      <div>Line numbers: renumber, remove <i>6</i></div><div class="hr"></div>
+      <div>Changes: what I changed, commit, history <i>7</i></div><div>Libraries and packages… <i class="l">later</i></div>
+      <div>Form designer <i class="l">later</i></div><div>Assistant <i class="l">later</i></div><div>Add-ins <i class="l">later</i></div></div>
+    <div class="menu"><h3>Help</h3>
+      <div>Help on this word <kbd>F1</kbd><i class="b">built</i></div><div>Contents <i>1</i></div><div>Index of every word <i>1</i></div>
+      <div>Search help <i>1</i></div><div class="hr"></div>
+      <div>The tutorial <i>1</i></div><div>How do I… (the cookbook) <i>1</i></div><div>Examples <i>1</i></div>
+      <div>Coming from QBasic or QB64 <i>1</i></div><div class="hr"></div>
+      <div>The keys <i>1</i></div><div>Check for a new version <i>2</i></div><div>About <i>1</i></div></div>
+  </div>
+</section>
+
+</main>
+<script>
+  const sections = [...document.querySelectorAll('section')];
+  const nav = document.getElementById('nav');
+  function show(index) {
+    sections.forEach((s, i) => s.classList.toggle('on', i === index));
+    [...nav.children].forEach((b, i) => b.classList.toggle('on', i === index));
+    location.hash = String(index + 1);
+  }
+  sections.forEach((s, i) => {
+    const b = document.createElement('button');
+    b.innerHTML = s.dataset.t + '<small>' + s.dataset.s + '</small>';
+    b.onclick = () => show(i);
+    nav.appendChild(b);
+  });
+  document.querySelectorAll('.themes button').forEach(b => b.onclick = () => {
+    document.body.className = b.dataset.t;
+    document.querySelectorAll('.themes button').forEach(x => x.classList.toggle('on', x === b));
+  });
+  show(Math.max(0, Math.min(sections.length - 1, (parseInt(location.hash.slice(1), 10) || 1) - 1)));
+</script>
+</body>
+</html>
