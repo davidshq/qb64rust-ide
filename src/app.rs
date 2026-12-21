@@ -250,11 +250,7 @@ impl Ide {
             &built.executable,
             self.messages.iter().find(|m| m.severity == Severity::Error),
         ) {
-            (_, Some(error)) => Status::Error(format!(
-                "Line {}: {}",
-                error.line,
-                error.text.lines().next().unwrap_or("")
-            )),
+            (_, Some(error)) => Status::Error(status_label(error, &self.path)),
             (Some(exe), None) => match compiler::run(exe) {
                 Ok(child) => {
                     let name = exe
@@ -300,7 +296,15 @@ impl Ide {
         let start = dirs_documents();
         let chosen = cx.prompt_for_new_path(&start, Some("program.bas"));
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(path))) = chosen.await else { return };
+            let path = match chosen.await {
+                Ok(Ok(Some(path))) => path,
+                Ok(Ok(None)) => return,
+                failed => {
+                    let error = dialog_error(failed.map(|r| r.map(|_| ())));
+                    let _ = this.update(cx, |this, cx| this.dialog_failed(&error, cx));
+                    return;
+                }
+            };
             let _ = this.update(cx, |this, cx| {
                 this.path = path;
                 this.named = true;
@@ -323,10 +327,24 @@ impl Ide {
             prompt: Some("Open a program".into()),
         });
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else { return };
+            let paths = match chosen.await {
+                Ok(Ok(Some(paths))) => paths,
+                Ok(Ok(None)) => return,
+                failed => {
+                    let error = dialog_error(failed.map(|r| r.map(|_| ())));
+                    let _ = this.update(cx, |this, cx| this.dialog_failed(&error, cx));
+                    return;
+                }
+            };
             let Some(path) = paths.into_iter().next() else { return };
             let _ = this.update_in(cx, |this, window, cx| this.load(path, window, cx));
         }));
+    }
+
+    /// Says in the status line that a file dialog failed.
+    fn dialog_failed(&mut self, error: &str, cx: &mut Context<Self>) {
+        self.status = Status::Problem(format!("The file dialog failed: {error}"));
+        cx.notify();
     }
 
     /// Shows the program in `path` in the editor.
@@ -397,6 +415,10 @@ impl Ide {
 
     /// Moves the cursor to a message's line.
     fn go_to(&mut self, message: &Message, window: &mut Window, cx: &mut Context<Self>) {
+        // A line of another file, such as a C++ header, is not a line of the program in the editor.
+        if !about_program(message, &self.path) {
+            return;
+        }
         let position = Position::new(message.line.saturating_sub(1), message.column.saturating_sub(1));
         self.editor.update(cx, |state, cx| {
             state.set_cursor_position(position, window, cx);
@@ -502,13 +524,7 @@ impl Ide {
             return None;
         }
         let rows = self.messages.iter().enumerate().map(|(ix, message)| {
-            let first = message.text.lines().next().unwrap_or("").to_string();
-            let place = if message.file.is_empty() {
-                String::new()
-            } else {
-                format!("{}: ", short_name(&message.file))
-            };
-            let label = format!("{place}line {}: {first}", message.line);
+            let label = message_label(message, &self.path);
             let message = message.clone();
             Button::new(("problem", ix))
                 .ghost()
@@ -602,6 +618,43 @@ fn short_name(file: &str) -> &str {
     file.rsplit(['/', '\\']).next().unwrap_or(file)
 }
 
+/// Whether a message is about the program itself, whose file is `program`, rather than about another file, such
+/// as a C++ header of a `DECLARE LIBRARY`. A message that names no file is about the program.
+fn about_program(message: &Message, program: &Path) -> bool {
+    message.file.is_empty()
+        || program
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case(short_name(&message.file)))
+}
+
+/// A message's first line with its place: "line 4: …" in the program, "bad.h, line 1: …" in another file.
+fn message_label(message: &Message, program: &Path) -> String {
+    let first = message.text.lines().next().unwrap_or("");
+    if about_program(message, program) {
+        format!("line {}: {first}", message.line)
+    } else {
+        format!("{}, line {}: {first}", short_name(&message.file), message.line)
+    }
+}
+
+/// [`message_label`] for the status line, where it starts a sentence: "Line 4: …".
+fn status_label(message: &Message, program: &Path) -> String {
+    let label = message_label(message, program);
+    match label.strip_prefix("line ") {
+        Some(rest) => format!("Line {rest}"),
+        None => label,
+    }
+}
+
+/// The text of a file dialog's failure: the dialog's own error, or the channel's when the dialog went away.
+fn dialog_error<C: std::fmt::Display>(failed: Result<anyhow::Result<()>, C>) -> String {
+    match failed {
+        Ok(Err(error)) => error.to_string(),
+        Err(canceled) => canceled.to_string(),
+        Ok(Ok(())) => String::new(),
+    }
+}
+
 /// A file of its own in the temporary folder, for a program not saved yet.
 fn untitled_path() -> PathBuf {
     let folder = std::env::temp_dir()
@@ -618,20 +671,21 @@ fn untitled_path() -> PathBuf {
     }
 }
 
-/// Where a first save is offered: the user's Documents folder, else the home folder, else the current one.
+/// Where a first save is offered: the user's Documents folder, else the home folder, else the current one. The
+/// system is asked where Documents is (on Windows its known folder), because it may be moved, as OneDrive does.
 fn dirs_documents() -> PathBuf {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
-    match home {
-        Some(home) if home.join("Documents").is_dir() => home.join("Documents"),
-        Some(home) => home,
-        None => PathBuf::from("."),
-    }
+    dirs::document_dir()
+        .filter(|folder| folder.is_dir())
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 #[cfg(test)]
 mod tests {
     // Named, not `super::*`: that would bring in gpui's own `test` macro in place of Rust's.
-    use super::{read_page, short_name};
+    use super::{read_page, short_name, status_label};
+    use crate::compiler::{Message, Severity};
+    use std::path::Path;
 
     #[test]
     fn a_page_is_read_without_its_source_comments() {
@@ -641,6 +695,29 @@ mod tests {
         let page = read_page(Some(&folder), "https://example.org/docs/reference/print/");
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(page.as_deref(), Some("# PRINT\nWrites text."));
+    }
+
+    /// A message of the program gives its line alone; one of a C++ header names the header, so that its line is
+    /// not taken for a line of the program.
+    #[test]
+    fn a_message_of_another_file_names_it() {
+        let message = |file: &str, line| Message {
+            file: file.into(),
+            line,
+            column: 1,
+            severity: Severity::Error,
+            text: "expected expression\nmore".into(),
+        };
+        let program = Path::new("C:\\temp\\untitled1.bas");
+        assert_eq!(
+            status_label(&message("untitled1.bas", 4), program),
+            "Line 4: expected expression"
+        );
+        assert_eq!(status_label(&message("", 1), program), "Line 1: expected expression");
+        assert_eq!(
+            status_label(&message("C:/libs/bad.h", 1), program),
+            "bad.h, line 1: expected expression"
+        );
     }
 
     #[test]

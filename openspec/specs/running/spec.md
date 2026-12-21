@@ -25,11 +25,17 @@ SHALL not start a second build.
 
 When the build fails, the IDE SHALL list each of the compiler's errors and warnings with its line, SHALL show
 the first error in the status line, and SHALL move the cursor to a problem's line when the user clicks it. A
-failure the compiler gives no message for SHALL be one error with the output's last lines.
+problem in another file, such as a C++ header of a `DECLARE LIBRARY`, SHALL name that file, and a click on it
+SHALL not move the cursor. A failure the compiler gives no message for SHALL be one error with the output's last
+lines.
 
 #### Scenario: An error in the program
 - **WHEN** the program has an error on line 3 and the user presses F5
 - **THEN** the list holds that error with line 3, and a click on it puts the cursor on line 3
+
+#### Scenario: An error in a C++ header
+- **WHEN** the program declares a library whose header has an error on its line 1
+- **THEN** the list and the status line say `bad.h, line 1: …`, not "Line 1"
 
 #### Scenario: The C++ build fails
 - **WHEN** the compiler ends with a failure and prints no `error:` line

@@ -20,6 +20,9 @@ smol = "2"
 # Same versions as gpui-kit's, so nothing new is built.
 tree-sitter = "0.27"
 tree-sitter-json = "0.24"
+# Where the user's Documents folder is: on Windows the known folder, which OneDrive may have moved. Already built
+# for gpui-kit.
+dirs = "6"
 
 [features]
 # gpui-kit's driver: a debug build started with GPUI_KIT_DRIVER takes input and screenshots from a script.

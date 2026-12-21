@@ -60,7 +60,11 @@ cargo test
 The tests cover the server's message format, the reading of the compiler's output, the colors, the help page
 and the choice of completions. The window itself has no tests yet. It was checked by hand through gpui-kit's
 driver: `cargo build --features driver`, then the debug build started with `GPUI_KIT_DRIVER=stdin` takes keys,
-text, pointer moves and screenshots from a script on its standard input.
+text, pointer moves and screenshots from a script on its standard input. The driver cannot reach the system's
+file dialogs: they were filled in through Windows UI Automation and window messages. A window started by the
+driver is never the active one, and on Windows a file dialog then opens, and its answer arrives, only at the
+next key the driver sends. In a window started as a user starts it, a real Ctrl+S opened the dialog in 202 and
+464 ms (2026-12-21).
 
 ## License
 
