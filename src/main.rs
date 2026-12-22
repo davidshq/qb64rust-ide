@@ -9,8 +9,16 @@
 mod app;
 mod compiler;
 mod highlight;
+#[cfg(test)]
+mod library_tests;
 mod lsp_client;
+mod menus;
 mod providers;
+#[cfg(all(test, windows))]
+mod screenshot_tests;
+mod setup;
+#[cfg(test)]
+mod window_tests;
 
 use gpui_kit::*;
 
@@ -20,17 +28,18 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             highlight::register(cx);
-            app::bind_keys(cx);
+            menus::init(cx);
             let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("QB64Rust".into()),
+                    title: Some("QB64Rust IDE".into()),
                     ..Default::default()
                 }),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::Ide::new(window, cx)))
+            let setup = setup::Setup::from_system();
+            gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::Ide::new(setup, window, cx)))
                 .detach_and_log_err(cx);
             cx.activate(true);
         });

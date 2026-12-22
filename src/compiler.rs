@@ -164,6 +164,8 @@ pub struct Built {
     pub executable: Option<PathBuf>,
     /// The compiler's messages.
     pub messages: Vec<Message>,
+    /// Everything the compiler printed, its standard output then its standard error, for the Output tab.
+    pub output: String,
 }
 
 /// Builds `source` with `compiler` and waits for it. This blocks, so it runs off the window's thread.
@@ -186,6 +188,7 @@ pub fn build(compiler: &Path, source: &Path) -> Built {
             Built {
                 executable: succeeded.then_some(executable),
                 messages: parse_output(&text, succeeded),
+                output: text,
             }
         }
         Err(error) => {
@@ -195,11 +198,12 @@ pub fn build(compiler: &Path, source: &Path) -> Built {
                 line: 1,
                 column: 1,
                 severity: Severity::Error,
-                text,
+                text: text.clone(),
             };
             Built {
                 executable: None,
                 messages: vec![message],
+                output: text,
             }
         }
     }
@@ -243,6 +247,20 @@ mod tests {
             messages[0].text,
             "The build failed.\nlinking\nundefined symbol: main\nclang: error"
         );
+    }
+
+    /// A compiler that does not start gives one error, and its reason is the build's output too.
+    #[test]
+    fn a_compiler_that_does_not_start_gives_its_reason_as_the_output() {
+        let built = build(Path::new("no-such-qb64rust-here"), Path::new("a.bas"));
+        assert!(built.executable.is_none());
+        assert_eq!(built.messages.len(), 1);
+        assert!(
+            built.output.starts_with("The compiler did not start"),
+            "output: {}",
+            built.output
+        );
+        assert_eq!(built.messages[0].text, built.output);
     }
 
     #[test]

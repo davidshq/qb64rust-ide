@@ -1,6 +1,6 @@
 # 01. The IDE: who it is for, what it looks like, and the order to build it
 
-**Status:** a draft, open until the user answers §11. Written by Claude on 2026-12-21, at the user's request:
+**Status:** the user answered §11 on 2026-12-21; the answers are in `docs\DECISIONS.md`. Written by Claude on 2026-12-21, at the user's request:
 "we need to create a new study that outlines what we are going to do with the IDE. We need to think through
 what it looks like … We need to keep BASIC and simplicity principles in mind, what we are trying to
 accomplish. The panel should contribute."
@@ -69,15 +69,13 @@ setting that tells them apart:
 
 The VS Code extension stays, for people who prefer VS Code. The IDE is not a step on the way to it.
 
-**Two tests of enough.**
+**The test of enough.**
 
-- **The first hour.** A person new to it does tutorial chapter 1 (`..\QB64Rust\docs\guide\tutorial\`), from
-  the download to a running program, without leaving the window and without help from us.
 - **A day's work.** We do a day of work on Civil War Strategy in it, with its many files, its tests and the
   debugger, and do not open VS Code. Knuth's lesson from TeX applies: the designer "must not only be the
   implementor and the first large-scale user; the designer should also write the first user manual".
 
-The IDE is full-featured when both pass. Neither passes today.
+The IDE is full-featured when it passes. It does not pass today.
 
 ## 4. The rules
 
@@ -88,7 +86,7 @@ not tools.
 
 | | Rule | From | What it means here |
 |---|---|---|---|
-| 1 | **One window that grows with the program.** Every feature is in it. A part shows when it is used | Kemeny and Kurtz, rule 3: "if there was a price, it was paid by the expert, not the novice". Thomas: "beginners need to be guided, while experts need to be left alone", and his answer is to offer both in one system. Pike: "Simplicity is the art of hiding complexity" | The first start is an empty editor. The Files panel comes with a folder, tabs with a second file, the debugger's panels with Step. Nothing has to be switched on first, and nothing is taken away |
+| 1 | **One window; no separate windows or tools; a panel appears the first time it is used** | Kemeny and Kurtz, rule 3: "if there was a price, it was paid by the expert, not the novice". Thomas: "beginners need to be guided, while experts need to be left alone", and his answer is to offer both in one system. Pike: "Simplicity is the art of hiding complexity" | The first start is an empty editor. The Files panel comes with a folder, tabs with a second file, the debugger's panels with Step. Nothing has to be switched on first, and nothing is taken away |
 | 2 | **No modes.** One IDE, the same for everyone | Hoare: a user taught a subset who "accidentally invokes some feature … that he does not know" gets a message he cannot understand | No beginner mode, no levels, no "advanced" switch. A panel that has not shown yet is one menu item away, and behaves the same for everyone |
 | 3 | **Ready to type, and quick to answer** | Kemeny and Kurtz, rules 1, 4 and 6. Hejlsberg on Turbo Pascal: "When you typed your code, you wanted to run it immediately" | No welcome page, no question before the first run. F5 runs a program that was never saved. A wait of more than a second says what it is waiting for |
 | 4 | **Everything needed is inside it** | The requirement Kemeny agreed to: "The computer should contain its own instructions". Gleam: compiler, build tool and formatter "all built in". Knuth chose a worse language because it "blended best with the debugging system". Steele: "A small programming language just won't cut it" | The compiler, the debugger, the tests, the formatter, the whole reference, the tutorial and the examples are in the one install, and work without a network. This is the rule that makes it full-featured |
@@ -96,7 +94,7 @@ not tools.
 | 6 | **It answers in plain words, in one place, and never silently** | Kemeny and Kurtz, rule 5. Czaplicki: show "the code exactly as you wrote it" and give every message "a useful hint". The Zen of Python: "Errors should never pass silently". Knuth: "It's a real art to compose meaningful error messages" | One status line says "OK" or the first error. Every failure of the IDE itself (a save, the server, a dialog) is said there too |
 | 7 | **One obvious way to each thing** | The Zen of Python: "one-- and preferably only one --obvious way to do it". Dijkstra on PL/I: "flying a plane with 7000 buttons, switches and handles" | Every command is in one menu, with one key. The toolbar holds only what is used every few minutes. Three panels, each with one kind of content (§5) |
 | 8 | **Each part stands alone, and one engine knows the language** | Hickey: simple means not braided together. Hunt and Thomas: "Eliminate Effects Between Unrelated Things", and every piece of knowledge has one authoritative place. Wirth: two "seemingly harmless" features combined "may suddenly have disastrous effects" | Closing any panel changes nothing else. Everything about BASIC comes from `qb64rust lsp`, `qb64rust dap` and `qb64rust`; the IDE holds no second copy. When it needs to know something new, the server gains a request, and the VS Code extension gains it too |
-| 9 | **Grown, not built, and we use it** | Brooks: "grown, not built". Steele: "The language must start small, and the language must grow". Knuth: the designer is the first large-scale user. Thomas: "Any project that starts by writing a framework will never finish writing the framework". Wirth: one person should understand the whole | Each step of §8 ends in an IDE that is whole at its size. No plugin framework before there are features to plug in. The game ports are built in it. The line count is reported at each release (1,948 lines today) |
+| 9 | **Grown, not built, and we use it** | Brooks: "grown, not built". Steele: "The language must start small, and the language must grow". Knuth: the designer is the first large-scale user. Thomas: "Any project that starts by writing a framework will never finish writing the framework". Wirth: one person should understand the whole | Each step of §8 ends in an IDE that is whole at its size. No plugin framework before there are features to plug in. The game ports are built in it. The line count is reported at each release (§7 has today's) |
 
 ### Where the voices pull apart, and what is chosen
 
@@ -113,8 +111,8 @@ not tools.
   the tool enforces. **Chosen: no levels in the IDE** (rule 2). What a beginner does not use is out of
   sight, not switched off.
 - **Should the editor tidy code unasked?** Wirth calls editor wizards that capitalize words unasked "a bad
-  idea". QuickBASIC's editor did it, and its users expect it. **Chosen: it tidies each line, and one
-  setting turns that off.** This is question 6.
+  idea". QuickBASIC's editor did it, and its users expect it. **Chosen, by the user: tidying each line
+  is off by default, and one setting turns it on** (question 6).
 - **Is a setting a feature?** Knuth of C++: when the designers "had two competing ideas … they said 'OK,
   we'll do them both'". **Chosen: few settings.** A setting is added when people are seen to want opposite
   behaviors, not to avoid a decision.
@@ -126,7 +124,7 @@ The nine screens of `01-mockups\index.html` show this section. In short:
 ```
 +---------------------------------------------------------------------------+
 | File  Edit  Search  View  Run  Debug  Tools  Help                         |  the menu bar: every command
-| [ Run F5 ] [ Step F8 ] [ Test ]  New  Open  Save   Examples  Help F1      |  the toolbar: the daily ones
+| [ Run F5 ] [ Step F10 ] [ Test ]  New  Open  Save   Examples  Help F1      |  the toolbar: the daily ones
 +-----------+-------------------------------------------+-------------------+
 |  LEFT     |  tabs, when there is a second file        |  RIGHT            |
 |  Files    |                                           |  Help             |
@@ -143,8 +141,8 @@ The nine screens of `01-mockups\index.html` show this section. In short:
 - **Always there:** the menu bar, the toolbar, the code and the status line. That is the first start
   (mockup 1), and it is QBasic's screen with a toolbar.
 - **Three panels, each with one job** (rule 7). Left: moving around the program (Files, SUBs). Right: what
-  is read beside the code (Help, Examples, and Variables and Watch while stepping). Bottom: lists that
-  point into the code (Problems, Output, Find results, Tests). A panel is closed until something opens it,
+  is read beside the code (Help, Examples, and Variables and Watch while stepping). Bottom: lists, the
+  program's output and input (Problems, Output, Find results, Tests, and the Immediate tab while debugging). A panel is closed until something opens it,
   remembers its size, and closes with its ✕ or Esc.
 - **The menu bar is where everything lives**, as in QBasic and QB64pe, with each key written beside its
   command. The toolbar repeats only the daily ones, with a word on each button. A command list on a key
@@ -208,7 +206,12 @@ installed or run. §13 has the pages.
 3. **A debugger that only watches.** QuickBASIC, Visual Basic 6, twinBASIC and VBA all let the user type a
    statement at a paused program. The draft had variables, watch and the call stack, and no Immediate
    window. It is the feature closest to BASIC's own idea of a conversation with the computer (Kemeny and
-   Kurtz's rule 4). **Proposed: an Immediate tab in the bottom panel, built with the debugger.**
+   Kurtz's rule 4). **Decided: an Immediate tab in the bottom panel, built with the debugger, over an
+   evaluator of BASIC of QB64Rust's own in `qb64rust dap`** (user, 2026-12-21: "Yes"). The evaluator
+   parses the line with QB64Rust's parser, reads and writes variables through `lldb`, and computes the
+   value itself, as Delve does for Go. Calling the program's own SUBs and FUNCTIONs from it comes later.
+   *Instead of* translating the line to C++ for `lldb`'s compiler, which depends on `lldb` handling
+   libqb's types.
 4. **Help as the old IDE's pages.** The draft's help is a reference and a tutorial. The others also help
    while typing: closing lines added, snippets, syntax tips. **Proposed: add the closing line of a block,
    and snippets, in step 1.**
@@ -238,7 +241,7 @@ part is a window over it. The step is §8's.
 |---|---|---|---|
 | **Editing** | Undo, find and replace, folding, several cursors | The editor component | Built |
 | | Colors, errors as typed, completion, hover, go to definition | `qb64rust lsp` | Built, colors by a stand-in |
-| | Rename, find all uses, the parameter hint, quick fixes, format, tidy each line, comment and uncomment | `qb64rust lsp`, the formatter | 1 |
+| | Rename, find all uses, the parameter hint, quick fixes, format, tidy each line (off by default), comment and uncomment | `qb64rust lsp`, the formatter | 1 |
 | | The closing line of a block added (`END SUB`, `NEXT`), and code snippets (§5a) | | 1 |
 | | Expand the selection to the enclosing block (`IF … END IF`, `SUB … END SUB`) on one key, and shrink it back (§6a) | `textDocument/selectionRange`, which `qb64rust lsp` does not answer yet | 1 |
 | | Tabs, go back and forward, go to line | | 1 |
@@ -271,7 +274,8 @@ part is a window over it. The step is §8's.
 | **Later, each with a study first** | The form designer (`..\basic-renaissance\09-form-builder.md`). Libraries and packages (QB64Rust's `studies\50`). An assistant. Add-ins (`02-extensions.md`, a draft). Translations of the IDE's own text | | Later |
 
 **Not in the list, and why:** a terminal. Run, Step, Test and the Output panel are what a terminal would be
-used for here. It can be added when someone is seen to need it (rule 9). This is question 4.
+used for here. It can be added when someone is seen to need it (rule 9). The user's answer to question 4
+left it out for now; it is in `docs\TODO.md`.
 
 ## 6a. What the survey of 62 IDEs added
 
@@ -293,16 +297,20 @@ to avoid.
 
 ## 7. What it is today
 
-The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`. `README.md` lists what it
-does; the specs are in `openspec\specs\` (`editing`, `help`, `program-files`, `running`).
+The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, and the first change of step 1,
+`window-frame`. `README.md` lists what it does; the specs are in `openspec\specs\`.
 
-- **Built:** the rows marked "Built" in §6, with a toolbar of five buttons and no menu bar.
+- **Built:** the rows marked "Built" in §6. A menu bar (File, Edit, View, Run, Help) and a toolbar of five
+  buttons. The three panels of §5: Help on the right; Problems and Output as tabs at the bottom; the left
+  panel's place, which nothing opens yet. Save As, Exit, and Ctrl+F5.
 - **Measured on Windows:** the exe is 28.4 MiB. The window appears in about 350 ms. Typing at the end of a
   5,085-line program is no slower than in a one-line program.
-- **Size:** 1,948 lines of Rust in six files, tests included.
+- **Size:** 3,499 lines of Rust in twelve files, tests included (2026-12-21).
 - **A stand-in, against rule 8:** the colors come from a keyword list of ours in `src\highlight.rs`, because
   the server does not answer `textDocument/semanticTokens` yet.
-- **No tests of the window itself.**
+- **Tests:** 54, of which 34 drive the whole window headless (`src\window_tests.rs`), with no `qb64rust` and
+  no file dialog, and one draws it to a picture through wgpu (`src\screenshot_tests.rs`). The server and the
+  file dialogs are still checked by hand.
 
 ## 8. The order to build it
 
@@ -321,7 +329,23 @@ Each step is an OpenSpec change in this repo, or several. Each ends in an IDE th
 | 8 | **Linux, then macOS** | The server and a build tried on Linux, then its package. macOS after | Not estimated |
 
 A rough installer is built at the start of step 1, to measure its size and find its problems early (§10).
-After step 2 a person new to it tries tutorial chapter 1, and after step 5 we try the day's work of §3.
+After step 5 we try the day's work of §3.
+
+**Step 1 is seven OpenSpec changes, in this order** (agreed by the user on 2026-12-21; the design of
+`window-frame`, D1):
+
+| | Change | What it holds (§6's rows) |
+|---|---|---|
+| 1 | `window-frame` | The window's tests, the menu bar, the three panels, Problems and Output, Save As, Exit. Done |
+| 2 | `installer-trial` | A rough installer, to measure its size and its time to install in Windows Sandbox |
+| 3 | `files-and-session` | Tabs, go back and forward, go to line, recent programs, the session restored, work never lost, the local history, code page 437 and converting |
+| 4 | `code-tools` | The SUBs list in the left panel, rename, find all uses, the parameter hint, quick fixes, format, tidying, comment and uncomment, the closing line of a block, snippets |
+| 5 | `run-commands` | Build only, check without building, the command line, the program's console output and input in the Output tab, the scratch program |
+| 6 | `help-and-learning` | The reference's contents, index and search, the tutorial, the cookbook, the topic guides, examples that run and go into the program, where each word comes from |
+| 7 | `look-and-settings` | The light, dark and classic blue themes, font size, the IDE's own settings, expanding the selection |
+
+Changes 6 and 7 need answers from QB64Rust first (§9). The stand-in colors go when QB64Rust answers
+`textDocument/semanticTokens`.
 
 **What stays after the writing:** the user's time to look at each screen, likely twice; a build and a test
 run of the IDE at each release; gpui and `gpui-component` to keep current, while gpui is still before 1.0;
@@ -341,6 +365,8 @@ The IDE asks; QB64Rust answers (rule 8). Each of these is work in QB64Rust, reco
 - A release that the installer can take the compiler and the toolchain from.
 - A report of where a program's time goes.
 - `textDocument/selectionRange`, for expanding the selection to the enclosing block (§6a).
+- An evaluator of BASIC expressions and assignments in `qb64rust dap`, for the Immediate tab and Watch
+  (§5a item 3), before step 3 ends.
 - Where each word comes from (QuickBASIC 4.5, QB64pe or QB64Rust), for hover and completion (§6a).
 - The results of `qb64rust test` as they happen, for the Tests panel. `--format json` exists; whether it
   reports each test as it ends was not checked.
@@ -382,35 +408,27 @@ steps 2 and 3, which is question 5.
 
 ## 11. Questions for the user
 
-1. **Is §6 the whole list?** It is meant to hold every component of a full IDE. What is missing, and what
-   should not be there? The panel: it is whole, apart from question 4.
-2. **Are the nine rules of §4 right?** The panel: yes. Rule 1, one window that grows, is the design; rule 2,
-   no modes, is the one most likely to be argued.
-3. **Is the layout of §5 right: a menu bar, a short toolbar, and three panels with one job each?** See
-   mockups 1 to 4. The panel: yes.
-4. **A terminal: in the list, or left until someone needs it?** The panel: left. It is the one thing a full
-   IDE usually has that §6 leaves out.
-5. **The installer before the debugger (§8 steps 2 and 3)?** The teacher, the pragmatic engineer and the
-   desktop engineer: installer first, so that it can be given to people while the debugger is built. The
-   QB64 engineer and the compiler engineer: debugger first, because the purpose of 2026-10-26 names it and
-   a first release without it will be judged as lacking. Recommendation: installer first.
-6. **Does the editor tidy each line as the cursor leaves it, by default?** QuickBASIC did; Wirth calls it a
-   bad idea. The panel: yes by default, with the one setting.
-7. **Changes (step 7): should the IDE show Git?** The panel: yes, after a design. A file's own history
+1. Answered on 2026-12-21: §6 is the whole list.
+2. Answered on 2026-12-21: the nine rules stand, with rule 1 reworded. A welcome page (against rule 3) and
+   modes (against rule 2) are in `docs\TODO.md` for later.
+3. Answered on 2026-12-21: the layout of §5 is right.
+4. Answered on 2026-12-21: no terminal for now; it is in `docs\TODO.md`.
+5. Answered on 2026-12-21: the installer comes before the debugger, as §8 orders them.
+6. Answered on 2026-12-21: tidying each line is off by default, with a setting to turn it on.
+7. Answered on 2026-12-21: yes, the IDE supports Git, after a design of its own (step 7). A file's own history
    without Git, as QB64pe's "Undo/History" has, was answered on 2026-12-21: the local history of §6a, in
    step 1.
 8. Answered on 2026-12-21: today's common keys are the default (§2, §5a item 1).
 9. Answered on 2026-12-21: F5 runs with the debugger, and Ctrl+F5 without (§2, §5a item 2). What a debug
    build costs is still to be measured, in step 3.
-10. **The Immediate tab (§5a item 3): built with the debugger?** It needs an evaluator of BASIC expressions
-    in QB64Rust's debug adapter first. The panel: yes. It is the most BASIC feature on the list.
-11. **Who tries it after step 2?** Open since study 55 (`..\QB64Rust\docs\studies\55-editor-experience.md`
-   §7 question 8).
-12. **Is the IDE called "QB64Rust", as its window's title says today?** The panel has no view.
+10. Answered on 2026-12-21: the Immediate tab is built with the debugger, over an evaluator of BASIC of
+    our own (§5a item 3), and the bottom panel holds lists, output and input (§5).
+11. Answered on 2026-12-21: dropped. Watching a newcomer try it is not part of the development.
+12. Answered on 2026-12-21: the IDE is called "QB64Rust IDE", for now.
 
 ## 12. Not checked
 
-- No beginner was watched, and nobody has done a day's work in the prototype. §3 and §5 are a reading of
+- Nobody has done a day's work in the prototype. §3 and §5 are a reading of
   the tutorial, QB64pe's menus, the two older studies and the sources they cite.
 - The quotations of §4 are from the two `basic-renaissance` notes named there, which give each one's
   source; none was looked up anew.

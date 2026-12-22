@@ -1,36 +1,27 @@
-//! The window: the editor, a toolbar, help beside the code, the list of problems and one status line.
+//! The window's state and its commands: the program, the editor, the server, builds, files and help. How it is
+//! drawn is in `layout.rs`.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::highlighter::Diagnostic;
-use gpui_kit::component::input::{Editor, EditorState, InputEvent, Position, RopeExt, TabSize};
-use gpui_kit::component::label::Label;
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
-use gpui_kit::component::text::TextView;
-use gpui_kit::component::{ActiveTheme, Disableable as _, Sizable, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::input::{EditorState, InputEvent, Position, RopeExt, TabSize};
+use gpui_kit::component::menu::AppMenuBar;
+use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::*;
 use serde_json::Value;
 
 use crate::compiler::{self, Message, Severity};
 use crate::lsp_client::{LspClient, file_uri};
+use crate::menus::{
+    About, Exit, NewProgram, OpenProgram, RunProgram, SaveProgram, SaveProgramAs, ShowHelp, ShowOutput, ShowProblems,
+};
 use crate::providers::{Document, LocalColors, ServerProviders};
+use crate::setup::Setup;
 
-actions!(ide, [RunProgram, ShowHelp, SaveProgram, OpenProgram, NewProgram]);
-
-/// The keys of the window's commands: F5 runs and F1 helps, as in QBasic and QB64's own IDE.
-pub fn bind_keys(cx: &mut App) {
-    let mac = cfg!(target_os = "macos");
-    cx.bind_keys([
-        KeyBinding::new("f5", RunProgram, None),
-        KeyBinding::new("f1", ShowHelp, None),
-        KeyBinding::new(if mac { "cmd-s" } else { "ctrl-s" }, SaveProgram, None),
-        KeyBinding::new(if mac { "cmd-o" } else { "ctrl-o" }, OpenProgram, None),
-        KeyBinding::new(if mac { "cmd-n" } else { "ctrl-n" }, NewProgram, None),
-    ]);
-}
+// A child module, so that the drawing reads the window's state without making it public.
+#[path = "layout.rs"]
+mod layout;
 
 /// The program a new window starts with.
 const FIRST_PROGRAM: &str = "PRINT \"Hello, world!\"\n";
@@ -62,8 +53,57 @@ pub struct HelpPage {
     pub text: SharedString,
 }
 
+/// The three panels around the code, each with one job (study 01 §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    /// Moving around the program. Nothing opens it yet.
+    Left,
+    /// What is read beside the code: Help.
+    Right,
+    /// Lists and the program's output: Problems and Output.
+    Bottom,
+}
+
+/// The tabs of the bottom panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BottomTab {
+    /// The last build's errors and warnings.
+    Problems,
+    /// Everything the last build printed.
+    Output,
+}
+
+impl BottomTab {
+    /// The tabs in the order they are drawn.
+    pub const ALL: [BottomTab; 2] = [BottomTab::Problems, BottomTab::Output];
+
+    /// The tab's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            BottomTab::Problems => "Problems",
+            BottomTab::Output => "Output",
+        }
+    }
+}
+
 /// The whole window.
 pub struct Ide {
+    menu_bar: Entity<AppMenuBar>,
+    /// The sizes of the left panel, the middle and the right panel. A closed panel stays in the group, hidden, so
+    /// that it opens again at the size it had.
+    columns: Entity<ResizableState>,
+    /// The sizes of the code and the bottom panel.
+    rows: Entity<ResizableState>,
+    left_open: bool,
+    bottom_open: bool,
+    /// The panels that have been given their first size: left, right, bottom. The library opens a panel that was
+    /// hidden from the start at its smallest size, so the window sets its size once, the first time it opens.
+    sized: [bool; 3],
+    bottom_tab: BottomTab,
+    /// Where the keys go while a panel has them, so that Esc can close it.
+    left_focus: FocusHandle,
+    right_focus: FocusHandle,
+    bottom_focus: FocusHandle,
     editor: Entity<EditorState>,
     document: Option<Rc<Document>>,
     /// The file the program is in. A new program lives in a file of its own in the temporary folder until it is
@@ -71,11 +111,12 @@ pub struct Ide {
     path: PathBuf,
     /// Whether `path` is a place the user chose.
     named: bool,
-    compiler: Option<PathBuf>,
-    reference: Option<PathBuf>,
+    setup: Setup,
     status: Status,
     /// The last build's messages.
     messages: Vec<Message>,
+    /// Everything the last build printed; `None` before the first build.
+    build_output: Option<SharedString>,
     /// The server's errors as you type, for the status line.
     live_errors: Vec<String>,
     help: Option<HelpPage>,
@@ -85,7 +126,7 @@ pub struct Ide {
 
 impl Ide {
     /// The window's view, with the server started when the compiler is found.
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(setup: Setup, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(crate::highlight::LANGUAGE)
@@ -98,18 +139,27 @@ impl Ide {
                 .soft_wrap(false)
                 .default_value(FIRST_PROGRAM)
         });
-        let compiler = compiler::find_compiler();
-        let reference = compiler::find_reference();
-        let path = untitled_path();
+        let path = setup.untitled_path();
+        crate::menus::set_menus(setup.compiler.is_some(), cx);
         let mut ide = Self {
+            menu_bar: AppMenuBar::new(cx),
+            columns: cx.new(|_| ResizableState::default()),
+            rows: cx.new(|_| ResizableState::default()),
+            left_open: false,
+            bottom_open: false,
+            sized: [false; 3],
+            bottom_tab: BottomTab::Problems,
+            left_focus: cx.focus_handle(),
+            right_focus: cx.focus_handle(),
+            bottom_focus: cx.focus_handle(),
             editor: editor.clone(),
             document: None,
             path,
             named: false,
-            compiler,
-            reference,
+            setup,
             status: Status::Ready,
             messages: Vec::new(),
+            build_output: None,
             live_errors: Vec::new(),
             help: None,
             _subscriptions: Vec::new(),
@@ -127,18 +177,15 @@ impl Ide {
             }));
         let focus = editor.focus_handle(cx);
         window.defer(cx, move |window, cx| focus.focus(window, cx));
-        if ide.compiler.is_none() {
-            ide.status = Status::Problem(format!(
-                "qb64rust was not found: put it on PATH, or name it in the variable {}",
-                compiler::COMPILER_VARIABLE
-            ));
+        if ide.setup.compiler.is_none() {
+            ide.status = no_compiler();
         }
         ide
     }
 
     /// Starts `qb64rust lsp`, connects the editor to it and listens for its diagnostics.
     fn start_server(&mut self, cx: &mut Context<Self>) {
-        let Some(compiler) = &self.compiler else { return };
+        let Some(compiler) = &self.setup.compiler else { return };
         let folder = self.path.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf);
         let client = match LspClient::start(compiler, &folder) {
             Ok(client) => client,
@@ -210,16 +257,23 @@ impl Ide {
     /// Writes the editor's text to the program's file.
     fn write_file(&mut self, cx: &mut Context<Self>) -> bool {
         let text = self.editor.read(cx).value();
-        match std::fs::write(&self.path, text.as_bytes()) {
-            Ok(()) => {
-                if let Some(document) = &self.document {
-                    document.sync(&text);
-                    document.saved();
-                }
-                true
-            }
+        let path = self.path.clone();
+        if !self.write_text_to(&path, &text, cx) {
+            return false;
+        }
+        if let Some(document) = &self.document {
+            document.sync(&text);
+            document.saved();
+        }
+        true
+    }
+
+    /// Writes `text` to `path`, or says in the status line why it could not.
+    fn write_text_to(&mut self, path: &Path, text: &str, cx: &mut Context<Self>) -> bool {
+        match std::fs::write(path, text.as_bytes()) {
+            Ok(()) => true,
             Err(error) => {
-                self.status = Status::Problem(format!("{} could not be saved: {error}", self.path.display()));
+                self.status = Status::Problem(format!("{} could not be saved: {error}", path.display()));
                 cx.notify();
                 false
             }
@@ -231,7 +285,12 @@ impl Ide {
         if self.status == Status::Building || !self.write_file(cx) {
             return;
         }
-        let Some(compiler) = self.compiler.clone() else { return };
+        let Some(compiler) = self.setup.compiler.clone() else {
+            // The key still runs while the menu item and the button wait; say why nothing builds.
+            self.status = no_compiler();
+            cx.notify();
+            return;
+        };
         self.status = Status::Building;
         self.messages.clear();
         cx.notify();
@@ -244,8 +303,12 @@ impl Ide {
     }
 
     /// Shows a build's result, and starts the program when it built.
-    fn finish_build(&mut self, built: compiler::Built, cx: &mut Context<Self>) {
+    pub(crate) fn finish_build(&mut self, built: compiler::Built, cx: &mut Context<Self>) {
         self.messages = built.messages;
+        self.build_output = Some(built.output.into());
+        if !self.messages.is_empty() {
+            self.show_bottom(BottomTab::Problems, cx);
+        }
         self.status = match (
             &built.executable,
             self.messages.iter().find(|m| m.severity == Severity::Error),
@@ -293,25 +356,43 @@ impl Ide {
             self.write_file(cx);
             return;
         }
-        let start = dirs_documents();
-        let chosen = cx.prompt_for_new_path(&start, Some("program.bas"));
+        self.save_to_chosen_path(cx);
+    }
+
+    /// File, Save As: ask where, always, starting in the program's folder or, for a program never saved, in
+    /// Documents. The old file is left as it was.
+    fn save_program_as(&mut self, _: &SaveProgramAs, _window: &mut Window, cx: &mut Context<Self>) {
+        self.save_to_chosen_path(cx);
+    }
+
+    /// Asks where to save the program, then writes it there and makes that file the program.
+    fn save_to_chosen_path(&mut self, cx: &mut Context<Self>) {
+        let (folder, name) = match (self.named, self.path.parent(), self.path.file_name()) {
+            (true, Some(folder), Some(name)) => (folder.to_path_buf(), name.to_string_lossy().into_owned()),
+            _ => (self.setup.documents.clone(), "program.bas".to_string()),
+        };
+        let chosen = self.setup.dialogs.save_path(&folder, &name, cx);
         self._tasks.push(cx.spawn(async move |this, cx| {
             let path = match chosen.await {
-                Ok(Ok(Some(path))) => path,
-                Ok(Ok(None)) => return,
-                failed => {
-                    let error = dialog_error(failed.map(|r| r.map(|_| ())));
+                Ok(Some(path)) => path,
+                Ok(None) => return,
+                Err(error) => {
                     let _ = this.update(cx, |this, cx| this.dialog_failed(&error, cx));
                     return;
                 }
             };
             let _ = this.update(cx, |this, cx| {
+                // The new file becomes the program only once it is written; a failed write leaves the program
+                // where it was.
+                let text = this.editor.read(cx).value();
+                if !this.write_text_to(&path, &text, cx) {
+                    return;
+                }
                 this.path = path;
                 this.named = true;
-                if this.write_file(cx)
-                    && let Some(document) = &this.document
-                {
-                    document.open(file_uri(&this.path), &this.editor.read(cx).value());
+                if let Some(document) = &this.document {
+                    document.open(file_uri(&this.path), &text);
+                    document.saved();
                 }
                 cx.notify();
             });
@@ -320,23 +401,16 @@ impl Ide {
 
     /// Ctrl+O: open a program.
     fn open_program(&mut self, _: &OpenProgram, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Open a program".into()),
-        });
+        let chosen = self.setup.dialogs.open_path(cx);
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let paths = match chosen.await {
-                Ok(Ok(Some(paths))) => paths,
-                Ok(Ok(None)) => return,
-                failed => {
-                    let error = dialog_error(failed.map(|r| r.map(|_| ())));
+            let path = match chosen.await {
+                Ok(Some(path)) => path,
+                Ok(None) => return,
+                Err(error) => {
                     let _ = this.update(cx, |this, cx| this.dialog_failed(&error, cx));
                     return;
                 }
             };
-            let Some(path) = paths.into_iter().next() else { return };
             let _ = this.update_in(cx, |this, window, cx| this.load(path, window, cx));
         }));
     }
@@ -365,7 +439,7 @@ impl Ide {
 
     /// Ctrl+N: a new, empty program.
     fn new_program(&mut self, _: &NewProgram, window: &mut Window, cx: &mut Context<Self>) {
-        self.path = untitled_path();
+        self.path = self.setup.untitled_path();
         self.named = false;
         let _ = std::fs::write(&self.path, "");
         self.set_text("", window, cx);
@@ -386,14 +460,29 @@ impl Ide {
 
     /// F1: the reference page of the word under the cursor, beside the code.
     fn show_help(&mut self, _: &ShowHelp, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(document) = self.document.clone() else { return };
+        let Some(document) = self.document.clone() else {
+            // The server names the page of a word; without it, say why there is no page rather than nothing.
+            let why = match &self.setup.compiler {
+                None => format!(
+                    "qb64rust was not found: put it on PATH, or name it in the variable `{}`.",
+                    compiler::COMPILER_VARIABLE
+                ),
+                Some(_) => "The language server did not start; the status line says why.".to_string(),
+            };
+            self.help = Some(HelpPage {
+                title: "Help".into(),
+                text: format!("Help finds a word's page through QB64Rust's language server. {why}").into(),
+            });
+            cx.notify();
+            return;
+        };
         let (text, offset) = {
             let state = self.editor.read(cx);
             (state.text().clone(), state.cursor())
         };
         let word = text.word_at(offset);
         let answer = document.ask("qb64rust/helpPage", &text, offset);
-        let reference = self.reference.clone();
+        let reference = self.setup.reference.clone();
         self._tasks.push(cx.spawn(async move |this, cx| {
             let url = match answer.recv().await {
                 Ok(Ok(value)) => value.get("url").and_then(Value::as_str).map(str::to_string),
@@ -413,6 +502,74 @@ impl Ide {
         }));
     }
 
+    /// File, Exit: close the IDE, as the window's close button does. The language server stops when its client
+    /// is dropped (`LspClient`'s `Drop`).
+    fn exit(&mut self, _: &Exit, window: &mut Window, cx: &mut Context<Self>) {
+        window.remove_window();
+        cx.quit();
+    }
+
+    /// Help, About: the IDE's version and the compiler it uses, beside the code.
+    fn about(&mut self, _: &About, _window: &mut Window, cx: &mut Context<Self>) {
+        let compiler = match &self.setup.compiler {
+            Some(path) => format!("The compiler is `{}`.", path.display()),
+            None => format!(
+                "No compiler was found: put `qb64rust` on PATH, or name it in the variable `{}`.",
+                compiler::COMPILER_VARIABLE
+            ),
+        };
+        self.help = Some(HelpPage {
+            title: "About".into(),
+            text: format!("# QB64Rust IDE\n\nVersion {}.\n\n{compiler}", env!("CARGO_PKG_VERSION")).into(),
+        });
+        cx.notify();
+    }
+
+    /// Whether a panel is open. The right panel is open while it has a page to show.
+    pub fn is_open(&self, panel: Panel) -> bool {
+        match panel {
+            Panel::Left => self.left_open,
+            Panel::Right => self.help.is_some(),
+            Panel::Bottom => self.bottom_open,
+        }
+    }
+
+    /// Closes a panel, and gives the keys back to the code, its cursor where it was. Nothing else changes.
+    fn close_panel(&mut self, panel: Panel, window: &mut Window, cx: &mut Context<Self>) {
+        match panel {
+            Panel::Left => self.left_open = false,
+            Panel::Right => self.help = None,
+            Panel::Bottom => self.bottom_open = false,
+        }
+        let focus = self.editor.focus_handle(cx);
+        focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Opens the bottom panel on `tab`.
+    fn show_bottom(&mut self, tab: BottomTab, cx: &mut Context<Self>) {
+        self.bottom_open = true;
+        self.bottom_tab = tab;
+        cx.notify();
+    }
+
+    /// View, Problems.
+    fn show_problems(&mut self, _: &ShowProblems, _window: &mut Window, cx: &mut Context<Self>) {
+        self.show_bottom(BottomTab::Problems, cx);
+    }
+
+    /// View, Output.
+    fn show_output(&mut self, _: &ShowOutput, _window: &mut Window, cx: &mut Context<Self>) {
+        self.show_bottom(BottomTab::Output, cx);
+    }
+
+    /// The panel sizes, for the window's tests: the columns' group (left, middle, right) and the rows' (code,
+    /// bottom).
+    #[cfg(test)]
+    pub(crate) fn panel_groups(&self) -> (Entity<ResizableState>, Entity<ResizableState>) {
+        (self.columns.clone(), self.rows.clone())
+    }
+
     /// Moves the cursor to a message's line.
     fn go_to(&mut self, message: &Message, window: &mut Window, cx: &mut Context<Self>) {
         // A line of another file, such as a C++ header, is not a line of the program in the editor.
@@ -426,6 +583,18 @@ impl Ide {
         });
     }
 
+    /// The editor, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn editor(&self) -> &Entity<EditorState> {
+        &self.editor
+    }
+
+    /// The program's file, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// The program's name for the title and the toolbar.
     fn program_name(&self) -> String {
         if self.named {
@@ -435,168 +604,6 @@ impl Ide {
         } else {
             "Untitled".into()
         }
-    }
-
-    /// The toolbar: the program's name, then the commands.
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let building = self.status == Status::Building;
-        h_flex()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                Button::new("run")
-                    .primary()
-                    .label("Run  F5")
-                    .loading(building)
-                    .disabled(building || self.compiler.is_none())
-                    .on_click(cx.listener(|this, _, window, cx| this.run_program(&RunProgram, window, cx))),
-            )
-            .child(
-                Button::new("new")
-                    .ghost()
-                    .label("New")
-                    .on_click(cx.listener(|this, _, window, cx| this.new_program(&NewProgram, window, cx))),
-            )
-            .child(
-                Button::new("open")
-                    .ghost()
-                    .label("Open")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_program(&OpenProgram, window, cx))),
-            )
-            .child(
-                Button::new("save")
-                    .ghost()
-                    .label("Save")
-                    .on_click(cx.listener(|this, _, window, cx| this.save_program(&SaveProgram, window, cx))),
-            )
-            .child(
-                Button::new("help")
-                    .ghost()
-                    .label("Help  F1")
-                    .on_click(cx.listener(|this, _, window, cx| this.show_help(&ShowHelp, window, cx))),
-            )
-            .child(div().flex_1())
-            .child(Label::new(self.program_name()).text_color(cx.theme().muted_foreground))
-    }
-
-    /// The help pane, when a page is open.
-    fn render_help(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let help = self.help.as_ref()?;
-        Some(
-            v_flex()
-                .size_full()
-                .border_l_1()
-                .border_color(cx.theme().border)
-                .child(
-                    h_flex()
-                        .px_3()
-                        .py_1()
-                        .child(Label::new(help.title.clone()))
-                        .child(div().flex_1())
-                        .child(
-                            Button::new("close-help")
-                                .ghost()
-                                .xsmall()
-                                .label("Close")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.help = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("help-page")
-                        .flex_1()
-                        .overflow_y_scroll()
-                        .px_3()
-                        .child(TextView::markdown("help-text", help.text.clone())),
-                ),
-        )
-    }
-
-    /// The last build's messages, each a button that goes to its line.
-    fn render_problems(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        if self.messages.is_empty() {
-            return None;
-        }
-        let rows = self.messages.iter().enumerate().map(|(ix, message)| {
-            let label = message_label(message, &self.path);
-            let message = message.clone();
-            Button::new(("problem", ix))
-                .ghost()
-                .small()
-                .label(label)
-                .when(message.severity == Severity::Error, |b| b.text_color(cx.theme().danger))
-                .on_click(cx.listener(move |this, _, window, cx| this.go_to(&message, window, cx)))
-        });
-        Some(
-            v_flex()
-                .id("problems")
-                .max_h(px(160.))
-                .overflow_y_scroll()
-                .border_t_1()
-                .border_color(cx.theme().border)
-                .px_2()
-                .py_1()
-                .children(rows),
-        )
-    }
-
-    /// The one status line: "OK", the first error, or what is happening.
-    fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (text, color) = match &self.status {
-            Status::Ready => (String::new(), cx.theme().muted_foreground),
-            Status::Ok => ("OK".to_string(), cx.theme().success),
-            Status::Building => ("Building…".to_string(), cx.theme().muted_foreground),
-            Status::Running(name) => (format!("Running {name}"), cx.theme().success),
-            Status::Ended(line) => (line.clone(), cx.theme().muted_foreground),
-            Status::Error(line) => (line.clone(), cx.theme().danger),
-            Status::Problem(line) => (line.clone(), cx.theme().danger),
-        };
-        h_flex()
-            .px_3()
-            .py_1()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .child(Label::new(text).text_color(color))
-    }
-}
-
-impl Render for Ide {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        window.set_window_title(&format!("{} - QB64Rust", self.program_name()));
-        let editor = Editor::new(&self.editor)
-            .bordered(false)
-            .h_full()
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_size(cx.theme().mono_font_size);
-        let help = self.render_help(cx);
-        v_flex()
-            .id("ide")
-            .size_full()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .on_action(cx.listener(Self::run_program))
-            .on_action(cx.listener(Self::show_help))
-            .on_action(cx.listener(Self::save_program))
-            .on_action(cx.listener(Self::open_program))
-            .on_action(cx.listener(Self::new_program))
-            .child(self.render_toolbar(cx))
-            .child(
-                div().flex_1().min_h_0().child(
-                    h_resizable("code-and-help")
-                        .child(resizable_panel().child(editor))
-                        .when_some(help, |group, help| {
-                            group.child(resizable_panel().size(px(420.)).child(help))
-                        }),
-                ),
-            )
-            .children(self.render_problems(cx))
-            .child(self.render_status(cx))
     }
 }
 
@@ -646,38 +653,12 @@ fn status_label(message: &Message, program: &Path) -> String {
     }
 }
 
-/// The text of a file dialog's failure: the dialog's own error, or the channel's when the dialog went away.
-fn dialog_error<C: std::fmt::Display>(failed: Result<anyhow::Result<()>, C>) -> String {
-    match failed {
-        Ok(Err(error)) => error.to_string(),
-        Err(canceled) => canceled.to_string(),
-        Ok(Ok(())) => String::new(),
-    }
-}
-
-/// A file of its own in the temporary folder, for a program not saved yet.
-fn untitled_path() -> PathBuf {
-    let folder = std::env::temp_dir()
-        .join("qb64rust-ide")
-        .join(format!("untitled-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&folder);
-    let mut n = 1;
-    loop {
-        let path = folder.join(format!("untitled{n}.bas"));
-        if !path.exists() {
-            return path;
-        }
-        n += 1;
-    }
-}
-
-/// Where a first save is offered: the user's Documents folder, else the home folder, else the current one. The
-/// system is asked where Documents is (on Windows its known folder), because it may be moved, as OneDrive does.
-fn dirs_documents() -> PathBuf {
-    dirs::document_dir()
-        .filter(|folder| folder.is_dir())
-        .or_else(dirs::home_dir)
-        .unwrap_or_else(|| PathBuf::from("."))
+/// The status line when no `qb64rust` was found.
+fn no_compiler() -> Status {
+    Status::Problem(format!(
+        "qb64rust was not found: put it on PATH, or name it in the variable {}",
+        compiler::COMPILER_VARIABLE
+    ))
 }
 
 #[cfg(test)]

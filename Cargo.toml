@@ -31,6 +31,13 @@ driver = ["gpui-kit/driver"]
 [dev-dependencies]
 gpui-kit = { version = "1", features = ["tree-sitter", "test-support"] }
 
+# The screenshot tests (`src/screenshot_tests.rs`). gpui draws a window to an image without a screen only on macOS and
+# Linux; on Windows the tests hand it wgpu's renderer and text system themselves. The same versions gpui uses. `image`
+# saves each picture as a PNG.
+[target.'cfg(windows)'.dev-dependencies]
+gpui_renderer_wgpu = { version = "=0.3.0", features = ["test-support"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 # The driver runs only with debug assertions on. This profile keeps release's optimization with them on, so the
 # driver can time the editor near release speed: `cargo build --profile driver --features driver`.
 [profile.driver]

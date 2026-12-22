@@ -5624,6 +5624,8 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "gpui-kit",
+ "gpui_renderer_wgpu",
+ "image",
  "lsp-types",
  "serde",
  "serde_json",

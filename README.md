@@ -1,7 +1,8 @@
 # qb64rust-ide
 
 An IDE for [QB64Rust](https://github.com/davidshq/QB64Rust), for anyone who writes BASIC. Today it is a
-prototype: one window with an editor, a Run button, help beside the code and the errors in one place. It is
+prototype: one window with a menu bar, an editor, a Run button, help beside the code and the errors in one
+place. It is
 native Rust, drawn by
 [gpui](https://github.com/zed-industries/gpui) with the code editor of
 [gpui-kit](https://github.com/longbridge/gpui-component).
@@ -17,11 +18,18 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 - **Errors as you type**, underlined, from QB64Rust's own language server (`qb64rust lsp`). The status line at
   the bottom says "OK" or shows the first error.
 - **Completion, hover and go to definition**, from the same server.
-- **Run** (F5 or the button): saves the program, builds it with `qb64rust`, and starts it. The build's errors
-  are listed above the status line; a click on one goes to its line.
-- **Help** (F1 or the button): the language reference's page of the word under the cursor, beside the code.
-- **New** (Ctrl+N), **Open** (Ctrl+O), **Save** (Ctrl+S). A new program can be run before it is saved: it
-  lives in a file of its own in the temporary folder until then.
+- **A menu bar** with every command and its key: File, Edit, View, Run and Help.
+- **Run** (F5, Ctrl+F5 or the button): saves the program, builds it with `qb64rust`, and starts it. Until
+  there is a debugger, F5 and Ctrl+F5 do the same. A build that reports errors or warnings opens the Problems
+  tab at the bottom; a click on one goes to its line. The Output tab (View, Output) holds everything the last
+  build printed.
+- **Help** (F1 or the button): the language reference's page of the word under the cursor, in the panel on the
+  right. Help, About gives the version and the compiler in use.
+- **Panels**: Help on the right, Problems and Output at the bottom. Each opens when it has something to show
+  or is chosen in the View menu, closes with its ✕ or with Esc, and keeps the size it was given while the IDE
+  runs.
+- **New** (Ctrl+N), **Open** (Ctrl+O), **Save** (Ctrl+S), **Save As** and **Exit**, in the File menu. A new
+  program can be run before it is saved: it lives in a file of its own in the temporary folder until then.
 
 ## Running it
 
@@ -61,13 +69,29 @@ cargo test
 ```
 
 The tests cover the server's message format, the reading of the compiler's output, the colors, the help page
-and the choice of completions. The window itself has no tests yet. It was checked by hand through gpui-kit's
-driver: `cargo build --features driver`, then the debug build started with `GPUI_KIT_DRIVER=stdin` takes keys,
-text, pointer moves and screenshots from a script on its standard input. The driver cannot reach the system's
-file dialogs: they were filled in through Windows UI Automation and window messages. A window started by the
-driver is never the active one, and on Windows a file dialog then opens, and its answer arrives, only at the
-next key the driver sends. In a window started as a user starts it, a real Ctrl+S opened the dialog in 202 and
-464 ms (2026-12-21).
+and the choice of completions.
+
+The window has tests of its own in `src/window_tests.rs`. They open the real window headless, through
+gpui-kit's test support, and drive it with clicks and keys: the menus, the panels, Esc, Save, Save As, Open,
+Problems and Output. They need no `qb64rust` and open no file dialog: the window is given a setup with no
+compiler and dialogs that answer at once (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
+bar and tab bar still work headless.
+
+The screenshot tests in `src/screenshot_tests.rs` draw the same window to an image, with no screen, and check
+what only a picture shows: where things are drawn, and that text is drawn at all. Each saves its picture in
+`target/screenshots/`. gpui draws to an image only on macOS and Linux, so on Windows the tests give it wgpu's
+renderer and text system, as gpui's Linux build uses; the IDE itself draws with Direct3D 11 and DirectWrite.
+The pictures show the IDE's layout with text measured by another text system, so what is sized by its text,
+such as a button or a tab, can be a few pixels off from the real window. The first build of the tests
+compiles wgpu, about eight minutes on this machine.
+
+What those tests leave out, the language server, a real build and the system's file dialogs, is checked by
+hand through gpui-kit's driver: `cargo build --features driver`, then the debug build started with
+`GPUI_KIT_DRIVER=stdin` takes keys, text, pointer moves and screenshots from a script on its standard input.
+The driver cannot reach the system's file dialogs: they were filled in through Windows UI Automation and
+window messages. A window started by the driver is never the active one, and on Windows a file dialog then
+opens, and its answer arrives, only at the next key the driver sends. In a window started as a user starts it,
+a real Ctrl+S opened the dialog in 202 and 464 ms (2026-12-21).
 
 ## License
 
