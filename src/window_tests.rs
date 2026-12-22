@@ -105,6 +105,7 @@ impl Fixture {
         let dialogs = Rc::new(QueuedDialogs::default());
         let setup = Setup {
             compiler: None,
+            toolchain: None,
             reference: None,
             untitled_folder: scratch.0.join("untitled"),
             documents: scratch.0.clone(),

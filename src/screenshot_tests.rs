@@ -89,6 +89,7 @@ fn ready<T: 'static>(task: gpui_kit::Task<T>) -> T {
 fn open(cx: &mut HeadlessAppContext, scratch: &Scratch) -> (AnyWindowHandle, Entity<Ide>) {
     let setup = Setup {
         compiler: None,
+        toolchain: None,
         reference: None,
         untitled_folder: scratch.0.join("untitled"),
         documents: scratch.0.clone(),

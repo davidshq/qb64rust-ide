@@ -305,12 +305,19 @@ The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, an
   panel's place, which nothing opens yet. Save As, Exit, and Ctrl+F5.
 - **Measured on Windows:** the exe is 28.4 MiB. The window appears in about 350 ms. Typing at the end of a
   5,085-line program is no slower than in a one-line program.
-- **Size:** 3,499 lines of Rust in twelve files, tests included (2026-12-21).
+- **Size:** 3,672 lines of Rust in twelve files, tests included (2026-12-22).
 - **A stand-in, against rule 8:** the colors come from a keyword list of ours in `src\highlight.rs`, because
   the server does not answer `textDocument/semanticTokens` yet.
 - **Tests:** 54, of which 34 drive the whole window headless (`src\window_tests.rs`), with no `qb64rust` and
   no file dialog, and one draws it to a picture through wgpu (`src\screenshot_tests.rs`). The server and the
   file dialogs are still checked by hand.
+- **A rough installer, measured** (the change `installer-trial`, 2026-12-21; `installer\README.md`). Inno
+  Setup 7 builds it, for one user and with no administrator prompt, into `%LOCALAPPDATA%\Programs\QB64RustIDE`,
+  with QB64Rust 0.9.0's release zip unchanged inside. With the toolchain's zip inside (version A) it is 194.7 MB;
+  with the toolchain's files compressed with the rest (version B) it is 90.7 MB. In Windows Sandbox, with no
+  network, B installed in 66 to 69 s and A in 34 s; the first build took about 30 s and the next one about 1 s;
+  B uses 548 MB of disk. The IDE's window opened in 2 to 3 s. B is the one kept (`docs\DECISIONS.md`,
+  2026-12-22).
 
 ## 8. The order to build it
 
@@ -320,7 +327,7 @@ Each step is an OpenSpec change in this repo, or several. Each ends in an IDE th
 | | Step | What it holds | Effort |
 |---|---|---|---|
 | 1 | **The everyday window** | The menu bar and the three panels. Tabs. The SUBs list. Rename, find all uses, the parameter hint, quick fixes, format and tidying. Code page 437. Output. Help's contents, index and search; the tutorial; examples that run. Themes, font size, the session. Tests of the window, written first. From §6a: work never lost, the local history, expanding the selection, the scratch program, where each word comes from | About eight sessions, and about two more for §6a's five |
-| 2 | **The Windows installer** | One file with the IDE, `qb64rust`, its C++ toolchain, the reference, the guide and the examples. The health check (§6a). A Start menu entry. `.bas` files open in it if the user agrees. A first release on GitHub | About three sessions, and a check on a clean Windows |
+| 2 | **The Windows installer** | One file with the IDE, `qb64rust`, its C++ toolchain, the reference, the guide and the examples, built by Inno Setup 7 from the trial's script (`installer\`). The health check (§6a). A Start menu entry. `.bas` files open in it if the user agrees. A first release on GitHub | About three sessions, and a check on a clean Windows (`installer\sandbox\`) |
 | 3 | **The debugger** | Everything in §6's Debugging row, over `qb64rust dap` | About five sessions |
 | 4 | **Projects** | The Files panel, find in files, the command list, the program's settings form, New project, run in the browser, key sets, split editor | About six sessions |
 | 5 | **Tests** | The Tests panel over `qb64rust test`, and stepping through a test | About two sessions |
@@ -337,7 +344,7 @@ After step 5 we try the day's work of §3.
 | | Change | What it holds (§6's rows) |
 |---|---|---|
 | 1 | `window-frame` | The window's tests, the menu bar, the three panels, Problems and Output, Save As, Exit. Done |
-| 2 | `installer-trial` | A rough installer, to measure its size and its time to install in Windows Sandbox |
+| 2 | `installer-trial` | A rough installer, to measure its size and its time to install in Windows Sandbox. Done |
 | 3 | `files-and-session` | Tabs, go back and forward, go to line, recent programs, the session restored, work never lost, the local history, code page 437 and converting |
 | 4 | `code-tools` | The SUBs list in the left panel, rename, find all uses, the parameter hint, quick fixes, format, tidying, comment and uncomment, the closing line of a block, snippets |
 | 5 | `run-commands` | Build only, check without building, the command line, the program's console output and input in the Output tab, the scratch program |
@@ -441,7 +448,14 @@ steps 2 and 3, which is question 5.
 - Whether `qb64rust --coverage` gives counts per line in a form the IDE can read as they are.
 - Whether `gpui-component` has a menu bar, tabs, a split view, a rename box and a parameter hint.
 - Whether a debug session over `qb64rust dap` can be driven from gpui. Nothing was tried.
-- The installer's size, and which tool builds it.
+- What Windows SmartScreen shows for a downloaded copy of the installer, and an install by a user who is not an
+  administrator (Windows Sandbox's user is one). Why one of three sandbox runs of version B stalled in its first
+  build (`installer\README.md`).
+- A build by a real Windows user whose profile path has a space. The install folder, the untitled programs and
+  Documents are all under the profile, and QB64Rust 0.9.0 fails on a space in its own path and in the program's
+  folder. Both are fixed in QB64Rust since 2026-12-22, and builds under a folder `C:\Users\Jane Doe` passed in
+  Windows Sandbox with that compiler. Step 2 needs a release with both fixes (`installer\README.md`).
+- Run pressed in an installed IDE. The sandbox runs start the compiler themselves (`installer\README.md`).
 - How long a build takes after the first one, as the user of the IDE sees it.
 - QB64pe's key for help.
 - The server and a build on Linux. macOS at all.

@@ -61,6 +61,8 @@ impl Dialogs for SystemDialogs {
 pub struct Setup {
     /// The `qb64rust` that checks and builds programs. With none, no server is started and Run is disabled.
     pub compiler: Option<PathBuf>,
+    /// The C++ toolchain the compiler is given, from the IDE's own folder. With none, the compiler finds its own.
+    pub toolchain: Option<PathBuf>,
     /// The folder of the reference's pages.
     pub reference: Option<PathBuf>,
     /// The folder where a program lives until it is saved.
@@ -77,8 +79,10 @@ impl Setup {
         let untitled_folder = std::env::temp_dir()
             .join("qb64rust-ide")
             .join(format!("untitled-{}", std::process::id()));
+        let compiler = compiler::find_compiler();
         Self {
-            compiler: compiler::find_compiler(),
+            toolchain: compiler::find_toolchain(compiler.as_deref()),
+            compiler,
             reference: compiler::find_reference(),
             untitled_folder,
             documents: documents_folder(),

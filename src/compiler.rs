@@ -1,5 +1,6 @@
 //! The compiler as the IDE uses it: where `qb64rust` is, how a program is built, and what its output says.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -14,35 +15,94 @@ fn compiler_name() -> &'static str {
     if cfg!(windows) { "qb64rust.exe" } else { "qb64rust" }
 }
 
-/// The compiler: the one `QB64RUST` names, else the first on `PATH`, else a release build in a checkout of
-/// QB64Rust beside this repository, which is where a developer has one.
+/// The environment variable that names the C++ toolchain to `qb64rust`.
+pub const TOOLCHAIN_VARIABLE: &str = "QB64RUST_TOOLCHAIN_ROOT";
+
+/// The folder the IDE's executable is in. An install puts the compiler, the reference and the toolchain there.
+fn ide_folder() -> Option<PathBuf> {
+    std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
+}
+
+/// The compiler: the one `QB64RUST` names, else `qb64rust\qb64rust.exe` in the IDE's folder, else the first on
+/// `PATH`, else a release build in a checkout of QB64Rust beside this repository, which is where a developer has
+/// one.
 pub fn find_compiler() -> Option<PathBuf> {
-    if let Some(named) = std::env::var_os(COMPILER_VARIABLE) {
+    choose_compiler(
+        std::env::var_os(COMPILER_VARIABLE),
+        ide_folder().as_deref(),
+        std::env::var_os("PATH"),
+        sibling("QB64Rust"),
+    )
+}
+
+/// [`find_compiler`]'s order, given the variable, the IDE's folder, `PATH` and a checkout of QB64Rust.
+fn choose_compiler(
+    named: Option<OsString>,
+    ide: Option<&Path>,
+    path: Option<OsString>,
+    checkout: Option<PathBuf>,
+) -> Option<PathBuf> {
+    if let Some(named) = named {
         let named = PathBuf::from(named);
         return named.is_file().then_some(named);
     }
-    let on_path = std::env::var_os("PATH").and_then(|path| {
-        std::env::split_paths(&path)
-            .map(|folder| folder.join(compiler_name()))
-            .find(|p| p.is_file())
-    });
-    on_path.or_else(|| {
-        let beside = sibling("QB64Rust")?
-            .join("target")
-            .join("release")
-            .join(compiler_name());
+    let installed = ide
+        .map(|folder| folder.join("qb64rust").join(compiler_name()))
+        .filter(|p| p.is_file());
+    let on_path = || {
+        path.and_then(|path| {
+            std::env::split_paths(&path)
+                .map(|folder| folder.join(compiler_name()))
+                .find(|p| p.is_file())
+        })
+    };
+    installed.or_else(on_path).or_else(|| {
+        let beside = checkout?.join("target").join("release").join(compiler_name());
         beside.is_file().then_some(beside)
     })
 }
 
 /// The folder of the reference's pages, one Markdown file per word: the one `QB64RUST_REFERENCE` names, else
-/// `docs\reference\entries` in a checkout of QB64Rust beside this repository.
+/// `reference\entries` in the IDE's folder, else `docs\reference\entries` in a checkout of QB64Rust beside this
+/// repository.
 pub fn find_reference() -> Option<PathBuf> {
-    let folder = match std::env::var_os(REFERENCE_VARIABLE) {
-        Some(named) => PathBuf::from(named),
-        None => sibling("QB64Rust")?.join("docs").join("reference").join("entries"),
-    };
-    folder.is_dir().then_some(folder)
+    choose_reference(
+        std::env::var_os(REFERENCE_VARIABLE),
+        ide_folder().as_deref(),
+        sibling("QB64Rust"),
+    )
+}
+
+/// [`find_reference`]'s order, given the variable, the IDE's folder and a checkout of QB64Rust.
+fn choose_reference(named: Option<OsString>, ide: Option<&Path>, checkout: Option<PathBuf>) -> Option<PathBuf> {
+    if let Some(named) = named {
+        let named = PathBuf::from(named);
+        return named.is_dir().then_some(named);
+    }
+    let installed = ide
+        .map(|folder| folder.join("reference").join("entries"))
+        .filter(|p| p.is_dir());
+    installed.or_else(|| {
+        let folder = checkout?.join("docs").join("reference").join("entries");
+        folder.is_dir().then_some(folder)
+    })
+}
+
+/// The toolchain to give `compiler`: the IDE's folder's `toolchain`, when it exists, `compiler` is the IDE's own
+/// (`qb64rust\qb64rust.exe` in that folder), and the user has not set `QB64RUST_TOOLCHAIN_ROOT`. Otherwise none, and
+/// the compiler finds its own: another compiler, such as a developer's build named by `QB64RUST`, may want another.
+pub fn find_toolchain(compiler: Option<&Path>) -> Option<PathBuf> {
+    let user_set = std::env::var_os(TOOLCHAIN_VARIABLE).is_some_and(|v| !v.is_empty());
+    choose_toolchain(user_set, ide_folder().as_deref(), compiler)
+}
+
+/// [`find_toolchain`]'s rule, given whether the user set the variable, the IDE's folder and the compiler chosen.
+fn choose_toolchain(user_set: bool, ide: Option<&Path>, compiler: Option<&Path>) -> Option<PathBuf> {
+    let ide = ide?;
+    if user_set || compiler != Some(ide.join("qb64rust").join(compiler_name()).as_path()) {
+        return None;
+    }
+    Some(ide.join("toolchain")).filter(|p| p.is_dir())
 }
 
 /// A folder beside this repository, found from the folder the IDE was started in or from the executable.
@@ -168,15 +228,26 @@ pub struct Built {
     pub output: String,
 }
 
-/// Builds `source` with `compiler` and waits for it. This blocks, so it runs off the window's thread.
-pub fn build(compiler: &Path, source: &Path) -> Built {
-    let executable = executable_for(source);
+/// The command that builds `source` with `compiler`, given `toolchain` as `QB64RUST_TOOLCHAIN_ROOT` when there is
+/// one.
+fn build_command(compiler: &Path, toolchain: Option<&Path>, source: &Path) -> Command {
     let mut command = Command::new(compiler);
-    command.arg(source).arg("-o").arg(&executable);
+    command.arg(source).arg("-o").arg(executable_for(source));
     if let Some(folder) = source.parent() {
         command.current_dir(folder);
     }
+    if let Some(toolchain) = toolchain {
+        command.env(TOOLCHAIN_VARIABLE, toolchain);
+    }
     no_console_window(&mut command);
+    command
+}
+
+/// Builds `source` with `compiler`, and `toolchain` if given, and waits for it. This blocks, so it runs off the
+/// window's thread.
+pub fn build(compiler: &Path, toolchain: Option<&Path>, source: &Path) -> Built {
+    let executable = executable_for(source);
+    let mut command = build_command(compiler, toolchain, source);
     match command.output() {
         Ok(output) => {
             let text = [
@@ -252,7 +323,7 @@ mod tests {
     /// A compiler that does not start gives one error, and its reason is the build's output too.
     #[test]
     fn a_compiler_that_does_not_start_gives_its_reason_as_the_output() {
-        let built = build(Path::new("no-such-qb64rust-here"), Path::new("a.bas"));
+        let built = build(Path::new("no-such-qb64rust-here"), None, Path::new("a.bas"));
         assert!(built.executable.is_none());
         assert_eq!(built.messages.len(), 1);
         assert!(
@@ -272,5 +343,110 @@ mod tests {
     fn the_executable_is_beside_the_source() {
         let exe = executable_for(Path::new("games/a.bas"));
         assert_eq!(exe, Path::new(if cfg!(windows) { "games/a.exe" } else { "games/a" }));
+    }
+
+    /// A fresh empty folder under the system's temporary folder, named for the test.
+    fn scratch(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir()
+            .join("qb64rust-ide-tests")
+            .join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    /// Writes an empty file at `path`, making its folders, and returns the path.
+    fn touch(path: PathBuf) -> PathBuf {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"").unwrap();
+        path
+    }
+
+    /// An installed IDE's own compiler comes before one on `PATH`.
+    #[test]
+    fn the_ide_folders_compiler_wins_over_path() {
+        let root = scratch("compiler-folder");
+        let ide = root.join("ide");
+        let installed = touch(ide.join("qb64rust").join(compiler_name()));
+        let elsewhere = root.join("bin");
+        touch(elsewhere.join(compiler_name()));
+        let path = std::env::join_paths([&elsewhere]).unwrap();
+        assert_eq!(choose_compiler(None, Some(&ide), Some(path), None), Some(installed));
+    }
+
+    /// With nothing in the IDE's folder, `PATH` is looked at.
+    #[test]
+    fn path_is_used_when_the_ide_folder_has_no_compiler() {
+        let root = scratch("compiler-path");
+        let on_path = touch(root.join("bin").join(compiler_name()));
+        let path = std::env::join_paths([root.join("bin")]).unwrap();
+        assert_eq!(
+            choose_compiler(None, Some(&root.join("ide")), Some(path), None),
+            Some(on_path)
+        );
+    }
+
+    /// `QB64RUST` comes before the IDE's own compiler.
+    #[test]
+    fn the_variable_wins_over_the_ide_folder() {
+        let root = scratch("compiler-variable");
+        let ide = root.join("ide");
+        touch(ide.join("qb64rust").join(compiler_name()));
+        let named = touch(root.join("mine").join(compiler_name()));
+        let chosen = choose_compiler(Some(named.clone().into_os_string()), Some(&ide), None, None);
+        assert_eq!(chosen, Some(named));
+    }
+
+    /// The reference's pages are read from the IDE's folder before a checkout's, and the variable comes first.
+    #[test]
+    fn the_reference_is_read_from_the_ide_folder() {
+        let root = scratch("reference");
+        let ide = root.join("ide");
+        let installed = ide.join("reference").join("entries");
+        touch(installed.join("print.md"));
+        let checkout = root.join("QB64Rust");
+        touch(checkout.join("docs").join("reference").join("entries").join("print.md"));
+        assert_eq!(
+            choose_reference(None, Some(&ide), Some(checkout.clone())),
+            Some(installed)
+        );
+        let mine = root.join("pages");
+        std::fs::create_dir_all(&mine).unwrap();
+        let named = choose_reference(Some(mine.clone().into_os_string()), Some(&ide), Some(checkout));
+        assert_eq!(named, Some(mine));
+    }
+
+    /// A `toolchain` folder beside the IDE is given to the IDE's own compiler, unless the user set the variable, and
+    /// never to another compiler.
+    #[test]
+    fn a_toolchain_beside_the_ide_is_given_to_its_own_compiler_only() {
+        let root = scratch("toolchain");
+        let own = root.join("qb64rust").join(compiler_name());
+        assert_eq!(choose_toolchain(false, Some(&root), Some(&own)), None);
+        std::fs::create_dir_all(root.join("toolchain")).unwrap();
+        assert_eq!(
+            choose_toolchain(false, Some(&root), Some(&own)),
+            Some(root.join("toolchain"))
+        );
+        assert_eq!(choose_toolchain(true, Some(&root), Some(&own)), None);
+        let other = root.join("dev").join(compiler_name());
+        assert_eq!(choose_toolchain(false, Some(&root), Some(&other)), None);
+        assert_eq!(choose_toolchain(false, Some(&root), None), None);
+    }
+
+    /// The build's command carries the toolchain as `QB64RUST_TOOLCHAIN_ROOT`, and carries no such variable without
+    /// one, so the user's own setting reaches the compiler as it is.
+    #[test]
+    fn the_build_command_sets_the_toolchain_variable_only_when_given() {
+        let source = Path::new("games/a.bas");
+        let toolchain = Path::new("C:/ide/toolchain");
+        let with = build_command(Path::new("qb64rust"), Some(toolchain), source);
+        let set: Vec<_> = with.get_envs().filter(|(k, _)| *k == TOOLCHAIN_VARIABLE).collect();
+        assert_eq!(
+            set,
+            [(std::ffi::OsStr::new(TOOLCHAIN_VARIABLE), Some(toolchain.as_os_str()))]
+        );
+        let without = build_command(Path::new("qb64rust"), None, source);
+        assert_eq!(without.get_envs().filter(|(k, _)| *k == TOOLCHAIN_VARIABLE).count(), 0);
     }
 }

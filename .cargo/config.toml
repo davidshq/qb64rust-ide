@@ -1,0 +1,6 @@
+# Link the C runtime into qb64rust-ide.exe on Windows, as QB64Rust does for qb64rust.exe. Without it the IDE
+# loads VCRUNTIME140.dll, which a clean Windows 11 does not have (QB64Rust's .cargo/config.toml, measured there
+# 2026-11-03), so the installed IDE would not start (OpenSpec change installer-trial, task 3.3). A RUSTFLAGS
+# environment variable would replace this setting.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

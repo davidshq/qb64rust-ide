@@ -35,9 +35,14 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 
 It needs a built `qb64rust` and, for help, the reference's pages. It looks for them in this order:
 
-1. The compiler named by the variable `QB64RUST`, else the first `qb64rust` on `PATH`, else
-   `..\QB64Rust\target\release\qb64rust.exe`, a checkout of QB64Rust beside this repository.
-2. The reference's pages in the folder named by `QB64RUST_REFERENCE`, else `..\QB64Rust\docs\reference\entries`.
+1. The compiler named by the variable `QB64RUST`, else `qb64rust\qb64rust.exe` in the IDE's own folder (where
+   an install puts it), else the first `qb64rust` on `PATH`, else `..\QB64Rust\target\release\qb64rust.exe`, a
+   checkout of QB64Rust beside this repository.
+2. The reference's pages in the folder named by `QB64RUST_REFERENCE`, else `reference\entries` in the IDE's own
+   folder, else `..\QB64Rust\docs\reference\entries`.
+3. A `toolchain` folder in the IDE's own folder, if there is one and `QB64RUST_TOOLCHAIN_ROOT` is not set, is given
+   to the IDE's own compiler as that variable. Any other compiler, and the IDE's own without that folder, finds its
+   own toolchain.
 
 Then:
 
@@ -92,6 +97,13 @@ The driver cannot reach the system's file dialogs: they were filled in through W
 window messages. A window started by the driver is never the active one, and on Windows a file dialog then
 opens, and its answer arrives, only at the next key the driver sends. In a window started as a user starts it,
 a real Ctrl+S opened the dialog in 202 and 464 ms (2026-12-21).
+
+## Installer
+
+`installer\` builds a Windows installer with Inno Setup 7: `python installer/build.py`. It holds the IDE,
+QB64Rust's compiler and libqb from its release zip, the reference's pages and the C++ toolchain, 90.7 MB in all,
+and installs them for the current user with no administrator prompt and no network. `installer\README.md` says
+how to build it, how to try it in Windows Sandbox, and what was measured. It is not released yet.
 
 ## License
 

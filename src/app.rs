@@ -295,7 +295,8 @@ impl Ide {
         self.messages.clear();
         cx.notify();
         let source = self.path.clone();
-        let build = cx.background_spawn(async move { compiler::build(&compiler, &source) });
+        let toolchain = self.setup.toolchain.clone();
+        let build = cx.background_spawn(async move { compiler::build(&compiler, toolchain.as_deref(), &source) });
         self._tasks.push(cx.spawn(async move |this, cx| {
             let built = build.await;
             let _ = this.update(cx, |this, cx| this.finish_build(built, cx));
