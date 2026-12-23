@@ -34,8 +34,14 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 - **Errors as you type**, underlined, from QB64Rust's own language server (`qb64rust lsp`). The status line at
   the bottom says "OK" or shows the first error.
 - **Completion, hover and go to definition**, from the same server. A definition in another file opens it.
-- **Moving around**, in the Search menu: Find, Replace, Go to Line (Ctrl+G), and Go Back and Go Forward
-  (Alt+Left and Alt+Right) through the places jumped from.
+- **The parameter hint**: the form of the SUB, FUNCTION or statement being typed, above its line, with the current
+  argument in bold. Ctrl+Shift+Space shows it at any time, and Esc closes it.
+- **Rename** (F2) changes a name in every file of the program. It opens the files it changes and saves none, and one
+  Undo in each takes it back. **Quick Fix** (Ctrl+.) offers what the server can change at the cursor, such as adding a
+  missing `$EXTENSIONS` line. **Format This File** (Shift+Alt+F) lays the file out as `qb64rust.toml` says.
+- **Moving around**, in the Search menu: Find, Replace, Find All Uses (Shift+F12), Go to Line (Ctrl+G), and Go Back
+  and Go Forward (Alt+Left and Alt+Right) through the places jumped from. View, SUBs (Ctrl+Shift+O) lists every SUB
+  and FUNCTION of the open programs, with a box to find one by typing.
 - **A menu bar** with every command and its key: File, Edit, Search, View, Run and Help.
 - **Run** (F5, Ctrl+F5 or the button): saves the program's changed files, builds it with `qb64rust`, and starts
   it. With an include file in front it builds the program that includes it, which the toolbar names. Until
@@ -44,7 +50,8 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   the last build printed.
 - **Help** (F1 or the button): the language reference's page of the word under the cursor, in the panel on the
   right. Help, About gives the version and the compiler in use.
-- **Panels**: Help and History on the right, Problems and Output at the bottom. Each opens when it has something
+- **Panels**: SUBs on the left, Help and History on the right, Problems, Output and Find Results at the bottom. Each
+  opens when it has something
   to show or is chosen in a menu, closes with its ✕ or with Esc, and keeps the size it was given, also after a
   restart. The window opens where it was, and always fits its screen.
 - **New** (Ctrl+N), **Open** (Ctrl+O), **Open Recent**, **Save** (Ctrl+S), **Save As**, **Save All** and
@@ -105,7 +112,7 @@ names it.
   not answer `textDocument/semanticTokens` yet, and there is no Tree-sitter grammar for QB64. The editor
   paints colors and error underlines only for a language with a grammar, so `qb64` borrows gpui-kit's JSON
   grammar with no highlights of its own.
-- Rename, signature help, formatting, the outline and code actions, which the server has.
+- Help while typing: tidying each line, comment and uncomment, the closing line of a block, and snippets.
 - The first build's toolchain download. If the C++ toolchain is missing, the build's error says so; run
   `qb64rust toolchain install` once.
 - Linux: it builds and its window opens in WSL (Ubuntu 24.04), but the server and a build have not been tried
@@ -120,10 +127,11 @@ cargo test
 The tests cover the server's message format, the reading of the compiler's output, the colors, the help page
 and the choice of completions.
 
-The window has tests of its own in `src/window_tests.rs` and `src/files_tests.rs`. They open the real window
-headless, through gpui-kit's test support, and drive it with clicks and keys: the first file holds the menus, the
+The window has tests of its own in `src/window_tests.rs`, `src/files_tests.rs` and `src/tools_tests.rs`.
+They open the real window headless, through gpui-kit's test support, and drive it with clicks and keys: the first file holds the menus, the
 panels, Esc, Save, Save As, Open, Problems and Output; the second holds tabs, the session across a restart, changes
-on disk, the history and encodings. They need no `qb64rust` and open no file dialog: the window is given a setup
+on disk, the history and encodings; the third holds the SUBs list, rename, all uses, quick fixes, format and the
+parameter hint. They need no `qb64rust` and open no file dialog: the window is given a setup
 with no compiler, dialogs that answer at once and a stand-in for the language server (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
 bar and tab bar still work headless.
 

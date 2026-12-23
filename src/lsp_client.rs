@@ -175,8 +175,12 @@ impl LspClient {
         let (answer, receiver) = smol::channel::bounded(1);
         #[cfg(test)]
         if let Some(stand_in) = &self.stand_in {
-            let found = stand_in.answers.lock().unwrap().get(method).cloned();
-            let _ = answer.try_send(Ok(found.unwrap_or_default()));
+            if stand_in.held.lock().unwrap().as_deref() == Some(method) {
+                *stand_in.waiting.lock().unwrap() = Some(answer);
+            } else {
+                let found = stand_in.answers.lock().unwrap().get(method).cloned();
+                let _ = answer.try_send(found.unwrap_or(Ok(Value::Null)));
+            }
             let mut sent = stand_in.sent.lock().unwrap();
             sent.push(json!({ "method": method, "params": params }));
             return receiver;
@@ -265,8 +269,11 @@ fn read_loop(mut input: impl BufRead, shared: &Shared, notify: &Sender<Notificat
 /// once with what the test gave for its method, else with null.
 #[cfg(test)]
 pub struct StandIn {
-    answers: Mutex<HashMap<String, Value>>,
+    answers: Mutex<HashMap<String, Answer>>,
     sent: Mutex<Vec<Value>>,
+    /// The method whose answer waits, and the last request of it.
+    held: Mutex<Option<String>>,
+    waiting: Mutex<Option<Sender<Answer>>>,
     notify: Sender<Notification>,
 }
 
@@ -278,6 +285,8 @@ impl StandIn {
         let stand_in = Arc::new(Self {
             answers: Mutex::default(),
             sent: Mutex::default(),
+            held: Mutex::default(),
+            waiting: Mutex::default(),
             notify,
         });
         let client = LspClient {
@@ -295,7 +304,23 @@ impl StandIn {
 
     /// Sets the answer to a method, `Value::Null` being the answer to one that has none.
     pub fn answer(&self, method: &str, answer: Value) {
-        self.answers.lock().unwrap().insert(method.into(), answer);
+        self.answers.lock().unwrap().insert(method.into(), Ok(answer));
+    }
+
+    /// Makes the server refuse a method, with this message.
+    pub fn refuse(&self, method: &str, message: &str) {
+        self.answers.lock().unwrap().insert(method.into(), Err(message.into()));
+    }
+
+    /// Makes the answers of a method wait for [`StandIn::release`].
+    pub fn hold(&self, method: &str) {
+        *self.held.lock().unwrap() = Some(method.into());
+    }
+
+    /// Answers the last request that waits.
+    pub fn release(&self, answer: Value) {
+        let waiting = self.waiting.lock().unwrap().take().expect("a request waits");
+        waiting.try_send(Ok(answer)).unwrap();
     }
 
     /// Sends the window a notification.

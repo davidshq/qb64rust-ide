@@ -36,7 +36,13 @@ actions!(
         ReadAsCp437,
         ReadAsUtf8,
         ConvertToCp437,
-        ConvertToUtf8
+        ConvertToUtf8,
+        ShowSubs,
+        Rename,
+        CloseRename,
+        FindUses,
+        FormatFile,
+        ParameterHint
     ]
 );
 
@@ -53,6 +59,9 @@ pub const PANEL_CONTEXT: &str = "IdePanel";
 
 /// The key context of the question for a line, where Esc closes it.
 pub const GO_TO_LINE_CONTEXT: &str = "IdeGoToLine";
+
+/// The key context of the question for a new name, where Esc closes it.
+pub const RENAME_CONTEXT: &str = "IdeRename";
 
 /// What the menus depend on.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -101,6 +110,17 @@ fn bind_keys(cx: &mut App) {
         // On macOS the editor moves by a word with these two, so they need others there (study 01 §8, step 8).
         KeyBinding::new("alt-left", GoBack, None),
         KeyBinding::new("alt-right", GoForward, None),
+        // The keys of the code tools are VS Code's (design D1 of `code-tools`).
+        KeyBinding::new(if mac { "cmd-shift-o" } else { "ctrl-shift-o" }, ShowSubs, None),
+        KeyBinding::new("f2", Rename, None),
+        KeyBinding::new("escape", CloseRename, Some(RENAME_CONTEXT)),
+        KeyBinding::new("shift-f12", FindUses, None),
+        KeyBinding::new("shift-alt-f", FormatFile, None),
+        KeyBinding::new(
+            if mac { "cmd-shift-space" } else { "ctrl-shift-space" },
+            ParameterHint,
+            None,
+        ),
     ]);
 }
 
@@ -161,6 +181,11 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
                 MenuItem::action("Copy", input::Copy),
                 MenuItem::action("Paste", input::Paste),
                 MenuItem::action("Select All", input::SelectAll),
+                MenuItem::separator(),
+                MenuItem::action("Rename…", Rename),
+                MenuItem::action("Quick Fix…", input::ToggleCodeActions),
+                MenuItem::action("Format This File", FormatFile),
+                MenuItem::action("Parameter Hint", ParameterHint),
             ],
         ),
         menu(
@@ -168,6 +193,7 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
             vec![
                 MenuItem::action("Find…", input::Search),
                 MenuItem::action("Replace…", input::Replace),
+                MenuItem::action("Find All Uses", FindUses),
                 MenuItem::separator(),
                 MenuItem::action("Go to Line…", GoToLine),
                 MenuItem::action("Go Back", GoBack),
@@ -177,6 +203,7 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
         menu(
             "View",
             vec![
+                MenuItem::action("SUBs", ShowSubs),
                 MenuItem::action("Problems", ShowProblems),
                 MenuItem::action("Output", ShowOutput),
                 MenuItem::separator(),

@@ -241,13 +241,14 @@ part is a window over it. The step is §8's.
 |---|---|---|---|
 | **Editing** | Undo, find and replace, folding, several cursors | The editor component | Built |
 | | Colors, errors as typed, completion, hover, go to definition | `qb64rust lsp` | Built, colors by a stand-in |
-| | Rename, find all uses, the parameter hint, quick fixes, format, tidy each line (off by default), comment and uncomment | `qb64rust lsp`, the formatter | 1 |
+| | Rename, find all uses, the parameter hint, quick fixes, format | `qb64rust lsp`, the formatter | Built |
+| | Tidy each line (off by default), comment and uncomment | The formatter | 1 |
 | | The closing line of a block added (`END SUB`, `NEXT`), and code snippets (§5a) | | 1 |
 | | Expand the selection to the enclosing block (`IF … END IF`, `SUB … END SUB`) on one key, and shrink it back (§6a) | `textDocument/selectionRange`, which `qb64rust lsp` does not answer yet | 1 |
 | | Tabs, go back and forward, go to line | | Built |
 | | Code page 437 and UTF-8 files, and converting between them | `qb64rust/documentEncoding`, `qb64rust/declaredEncoding` | Built |
 | | Split editor, bookmarks | | 4, 6 |
-| **Moving around** | The SUBs list of the whole program (F2) | `qb64rust/program` | 1 |
+| **Moving around** | The SUBs list of the whole program | `workspace/symbol` | Built |
 | | The folder's files, recent programs, find in files, the command list | | 4 (recent: built) |
 | **Running** | Run, build only, check without building, the command line, the Output panel | `qb64rust` | Run built; the rest 1 |
 | | A scratch program: code that runs without being saved as a file or a project (§6a) | `qb64rust` on a temporary file | 1 |
@@ -297,21 +298,21 @@ to avoid.
 
 ## 7. What it is today
 
-The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, and three changes of step 1,
-`window-frame`, `installer-trial` and `files-and-session`. `README.md` lists what it does; the specs are in `openspec\specs\`.
+The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, and four changes of step 1,
+`window-frame`, `installer-trial`, `files-and-session` and `code-tools`. `README.md` lists what it does; the specs are in `openspec\specs\`.
 
 - **Built:** the rows marked "Built" in §6. A menu bar (File, Edit, Search, View, Run, Help) and a toolbar of
-  five buttons. The three panels of §5: Help and History as tabs on the right; Problems and Output as tabs at the
-  bottom; the left panel's place, which nothing opens yet. Save As, Save All, Exit, and Ctrl+F5.
+  five buttons. The three panels of §5: SUBs on the left; Help and History as tabs on the right; Problems, Output and
+  Find Results as tabs at the bottom. Save As, Save All, Exit, and Ctrl+F5.
 - **Measured on Windows:** the exe is 28.4 MiB. The window appears in about 350 ms. Typing at the end of a
   5,085-line program is no slower than in a one-line program. With 20 files of 2,000 lines open at the last
   close, a debug build answers its first command 0.7 s after the start, against 0.4 to 0.5 s with one file
   (2026-12-23).
-- **Size:** 8,992 lines of Rust in 20 files, tests included (2026-12-23).
+- **Size:** 11,544 lines of Rust in 23 files, tests included (2026-12-23).
 - **A stand-in, against rule 8:** the colors come from a keyword list of ours in `src\highlight.rs`, because
   the server does not answer `textDocument/semanticTokens` yet.
-- **Tests:** 164, of which 95 drive the whole window headless (`src\window_tests.rs` and
-  `src\files_tests.rs`), with no `qb64rust` and no file dialog, and one draws it to a picture through wgpu
+- **Tests:** 218, of which 139 drive the whole window headless (`src\window_tests.rs`, `src\files_tests.rs` and
+  `src\tools_tests.rs`), with no `qb64rust` and no file dialog, and one draws it to a picture through wgpu
   (`src\screenshot_tests.rs`). The real server and the file dialogs are still checked by hand.
 - **A rough installer, measured** (the change `installer-trial`, 2026-12-21; `installer\README.md`). Inno
   Setup 7 builds it, for one user and with no administrator prompt, into `%LOCALAPPDATA%\Programs\QB64RustIDE`,
@@ -340,20 +341,21 @@ Each step is an OpenSpec change in this repo, or several. Each ends in an IDE th
 A rough installer is built at the start of step 1, to measure its size and find its problems early (§10).
 After step 5 we try the day's work of §3.
 
-**Step 1 is seven OpenSpec changes, in this order** (agreed by the user on 2026-12-21; the design of
-`window-frame`, D1):
+**Step 1 is eight OpenSpec changes, in this order** (agreed by the user on 2026-12-21; the design of
+`window-frame`, D1; the fourth split in two on 2026-12-23):
 
 | | Change | What it holds (§6's rows) |
 |---|---|---|
 | 1 | `window-frame` | The window's tests, the menu bar, the three panels, Problems and Output, Save As, Exit. Done |
 | 2 | `installer-trial` | A rough installer, to measure its size and its time to install in Windows Sandbox. Done |
 | 3 | `files-and-session` | Tabs, go back and forward, go to line, recent programs, the session restored, work never lost, the local history, code page 437 and converting. Done |
-| 4 | `code-tools` | The SUBs list in the left panel, rename, find all uses, the parameter hint, quick fixes, format, tidying, comment and uncomment, the closing line of a block, snippets |
-| 5 | `run-commands` | Build only, check without building, the command line, the program's console output and input in the Output tab, the scratch program |
-| 6 | `help-and-learning` | The reference's contents, index and search, the tutorial, the cookbook, the topic guides, examples that run and go into the program, where each word comes from |
-| 7 | `look-and-settings` | The light, dark and classic blue themes, font size, the IDE's own settings, expanding the selection |
+| 4 | `code-tools` | What rests on the language server: the SUBs list in the left panel, rename, find all uses, the parameter hint, quick fixes, format. Done |
+| 5 | `typing-aids` | Tidying each line, comment and uncomment, the closing line of a block, snippets |
+| 6 | `run-commands` | Build only, check without building, the command line, the program's console output and input in the Output tab, the scratch program |
+| 7 | `help-and-learning` | The reference's contents, index and search, the tutorial, the cookbook, the topic guides, examples that run and go into the program, where each word comes from |
+| 8 | `look-and-settings` | The light, dark and classic blue themes, font size, the IDE's own settings, expanding the selection |
 
-Changes 6 and 7 need answers from QB64Rust first (§9). The stand-in colors go when QB64Rust answers
+Changes 7 and 8 need answers from QB64Rust first (§9). The stand-in colors go when QB64Rust answers
 `textDocument/semanticTokens`.
 
 **What stays after the writing:** the user's time to look at each screen, likely twice; a build and a test

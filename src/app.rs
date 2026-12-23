@@ -1,7 +1,9 @@
 //! The window's state and its commands: the server, builds, help, the panels and the places the user goes to. The
-//! open files are in `tabs.rs`, reading and writing them in `saving.rs`, and how it is drawn in `layout.rs`.
+//! open files are in `tabs.rs`, reading and writing them in `saving.rs`, the tools that rest on the language server in
+//! `tools.rs`, and how it is drawn in `layout.rs`.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -30,9 +32,12 @@ mod layout;
 mod saving;
 #[path = "tabs.rs"]
 mod tabs;
+#[path = "tools.rs"]
+mod tools;
 
 use saving::Versions;
 use tabs::{Jump, Tab};
+use tools::{Hint, RenameQuestion, Sub, Uses};
 
 /// The program a new window starts with.
 const FIRST_PROGRAM: &str = "PRINT \"Hello, world!\"\n";
@@ -69,11 +74,11 @@ pub struct HelpPage {
 /// The three panels around the code, each with one job (study 01 §5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
-    /// Moving around the program. Nothing opens it yet.
+    /// Moving around the program: the SUBs list.
     Left,
     /// What is read beside the code: Help and History.
     Right,
-    /// Lists and the program's output: Problems and Output.
+    /// Lists and the program's output: Problems, Output and Find Results.
     Bottom,
 }
 
@@ -114,17 +119,20 @@ pub enum BottomTab {
     Problems,
     /// Everything the last build printed.
     Output,
+    /// The uses of a name.
+    FindResults,
 }
 
 impl BottomTab {
     /// The tabs in the order they are drawn.
-    pub const ALL: [BottomTab; 2] = [BottomTab::Problems, BottomTab::Output];
+    pub const ALL: [BottomTab; 3] = [BottomTab::Problems, BottomTab::Output, BottomTab::FindResults];
 
     /// The tab's name.
     pub fn name(self) -> &'static str {
         match self {
             BottomTab::Problems => "Problems",
             BottomTab::Output => "Output",
+            BottomTab::FindResults => "Find Results",
         }
     }
 }
@@ -171,6 +179,19 @@ pub struct Ide {
     client: Option<Arc<LspClient>>,
     places: Places,
     go_to_line: Option<LineQuestion>,
+    rename: Option<RenameQuestion>,
+    /// The SUBs and FUNCTIONs of the open programs, in the order of the list.
+    subs: Vec<Rc<Sub>>,
+    /// What the names of the SUBs list are to contain.
+    sub_filter: Entity<InputState>,
+    asking_subs: Option<Task<()>>,
+    /// The uses last looked for.
+    uses: Option<Uses>,
+    /// The form of the call at the cursor, while it is shown.
+    hint: Option<Hint>,
+    asking_hint: Option<Task<()>>,
+    /// What the server said with `window/showMessage` since the last command that asked it for a change.
+    server_said: Option<String>,
     history: History,
     /// The versions in the History tab.
     versions: Option<Versions>,
@@ -211,6 +232,16 @@ impl Ide {
         let recent = Recent::new(&setup.data);
         let menus = MenuState::default();
         crate::menus::set_menus(&menus, cx);
+        let sub_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find a SUB"));
+        let filtered = cx.subscribe_in(
+            &sub_filter,
+            window,
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => this.go_to_first_sub(window, cx),
+                InputEvent::Change => cx.notify(),
+                _ => {}
+            },
+        );
         let mut ide = Self {
             menu_bar: AppMenuBar::new(cx),
             columns: cx.new(|_| ResizableState::default()),
@@ -235,6 +266,14 @@ impl Ide {
             client: None,
             places: Places::default(),
             go_to_line: None,
+            rename: None,
+            subs: Vec::new(),
+            sub_filter,
+            asking_subs: None,
+            uses: None,
+            hint: None,
+            asking_hint: None,
+            server_said: None,
             keys_to: None,
             history,
             versions: None,
@@ -275,6 +314,7 @@ impl Ide {
         }
         ide.front = front.min(ide.tabs.len() - 1);
         ide._subscriptions = vec![
+            filtered,
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.look_at_disks(window, cx);
@@ -330,6 +370,7 @@ impl Ide {
                 let heard = this.update(cx, |this, cx| match method.as_str() {
                     "textDocument/publishDiagnostics" => this.show_diagnostics(&params, cx),
                     "qb64rust/program" => this.program_found(&params, cx),
+                    "window/showMessage" => this.server_says(&params, cx),
                     _ => {}
                 });
                 if heard.is_err() {
@@ -360,6 +401,7 @@ impl Ide {
         let Some(ix) = self.tab_of_uri(params) else { return };
         self.tabs[ix].program = params.get("program").and_then(Value::as_str).and_then(path_of);
         self.encoding_may_have_changed(self.tabs[ix].id, cx);
+        self.order_subs();
         cx.notify();
     }
 
@@ -370,6 +412,8 @@ impl Ide {
 
     /// Puts the server's diagnostics of a file under its code, and in the status line when it is in front.
     fn show_diagnostics(&mut self, params: &Value, cx: &mut Context<Self>) {
+        // They come after each parse, for the files that are not open too.
+        self.subs_may_have_changed(cx);
         let Some(ix) = self.tab_of_uri(params) else { return };
         let found: Vec<lsp_types::Diagnostic> = params
             .get("diagnostics")
@@ -383,6 +427,7 @@ impl Ide {
             .collect();
         let tab = &mut self.tabs[ix];
         tab.errors = Some(errors);
+        tab.diagnostics.clone_from(&found);
         tab.editor.update(cx, |state, cx| {
             if let Some(set) = state.diagnostics_mut() {
                 set.clear();
@@ -707,7 +752,7 @@ impl Ide {
         if let Some(place) = place {
             let jump = Jump {
                 at: Some((place.line, place.column)),
-                from: None,
+                ..Jump::default()
             };
             self.open_file(place.path, jump, window, cx);
         }
@@ -734,6 +779,7 @@ impl Ide {
             }
             _ => {}
         });
+        self.rename = None;
         self.go_to_line = Some(LineQuestion {
             input,
             wrong: false,

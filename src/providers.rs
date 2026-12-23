@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use gpui_kit::component::input::{
-    CompletionProvider, DefinitionProvider, DocumentRangeSemanticTokensProvider, HoverProvider, Rope, RopeExt,
+    CompletionProvider, DefinitionProvider, DocumentRangeSemanticTokensProvider, HoverProvider, Rope,
 };
 use gpui_kit::{App, AppContext as _, Task, Window};
 use lsp_types::{
@@ -19,6 +19,7 @@ use lsp_types::{
 };
 use serde_json::{Value, json};
 
+use crate::edits;
 use crate::files::Encoding;
 use crate::highlight;
 use crate::lsp_client::{Answer, LspClient};
@@ -95,31 +96,36 @@ impl Document {
         *self.sent.borrow_mut() = Some(text.to_string());
     }
 
-    /// Tells the server the document was saved, which starts its whole check.
+    /// Tells the server the document was saved, and asks for its whole check. The server ignores the first; the
+    /// second's errors arrive as those found while typing do.
     pub fn saved(&self) {
         self.client
             .notify("textDocument/didSave", json!({ "textDocument": { "uri": self.uri() } }));
-    }
-
-    /// The parameters that name a place in the document: the text is sent first, so the server answers about
-    /// what the editor shows.
-    fn place(&self, text: &Rope, offset: usize) -> Value {
-        self.sync(&text.to_string());
-        let position = text.offset_to_position(offset);
-        json!({
-            "textDocument": { "uri": self.uri() },
-            "position": { "line": position.line, "character": position.character },
-        })
+        let _ = self.client.request("qb64rust/check", json!({ "uri": self.uri() }));
     }
 
     /// Asks the server about the place `offset`; the answer arrives on the channel.
     pub fn ask(&self, method: &str, text: &Rope, offset: usize) -> smol::channel::Receiver<Answer> {
-        self.client.request(method, self.place(text, offset))
+        self.ask_at(method, &text.to_string(), offset, json!({}))
+    }
+
+    /// [`Document::ask`] with more parameters.
+    pub fn ask_at(&self, method: &str, text: &str, offset: usize, mut more: Value) -> smol::channel::Receiver<Answer> {
+        more["position"] = json!(edits::position_of(text, offset));
+        self.ask_about(method, text, more)
+    }
+
+    /// Asks the server about the document, with the parameters `more`. The text is sent first, so the server answers
+    /// about what the editor shows.
+    pub fn ask_about(&self, method: &str, text: &str, mut more: Value) -> smol::channel::Receiver<Answer> {
+        self.sync(text);
+        more["textDocument"] = json!({ "uri": self.uri() });
+        self.client.request(method, more)
     }
 }
 
 /// Waits for an answer and reads it as `T`. A `null` answer is `T`'s `null`, so `Option<T>` reads it as `None`.
-async fn answer<T: serde::de::DeserializeOwned>(waiting: smol::channel::Receiver<Answer>) -> Result<T> {
+pub async fn answer<T: serde::de::DeserializeOwned>(waiting: smol::channel::Receiver<Answer>) -> Result<T> {
     let value = waiting
         .recv()
         .await

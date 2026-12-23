@@ -1,12 +1,14 @@
 //! The open files: a tab for each, with its own text, cursor and undo, and how they are opened, brought to the front
 //! and closed (design D1 of `files-and-session`). Reading and writing them is in `saving.rs`.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::component::input::{EditorState, InputEvent, Position, RopeExt, TabSize};
 use gpui_kit::*;
 
+use super::tools::QuickFixes;
 use super::{FIRST_PROGRAM, Ide, Status};
 use crate::files::{Declared, Format, OnDisk, Stamp, choose_encoding, decode, hash, name_of, same_path};
 use crate::lsp_client::{file_uri, path_of};
@@ -29,8 +31,20 @@ pub struct FormatStep {
 pub struct Jump {
     /// The line and the column, from 0; `None` leaves the cursor where it is.
     pub at: Option<(u32, u32)>,
+    /// Whether the column is the server's, which counts UTF-16 units and not characters.
+    pub utf_16: bool,
     /// The place left; `None` for a move that Go Back does not know, such as its own.
     pub from: Option<Place>,
+}
+
+impl Jump {
+    /// A move to another tab, whose cursor stays, from the place `from`.
+    fn leaving(from: Place) -> Self {
+        Self {
+            from: Some(from),
+            ..Self::default()
+        }
+    }
 }
 
 /// An open file.
@@ -69,6 +83,11 @@ pub struct Tab {
     pub started: bool,
     /// Whether the line that declares UTF-8 was added. It is added once.
     pub declared_line: bool,
+    /// The spans the IDE replaced with the server's edits, each with the cursor before: an Undo gives them back
+    /// selected, and the next key would then replace them.
+    pub replaced: Vec<(Range<usize>, usize)>,
+    /// What the server last said about the file, which a quick fix is asked for with.
+    pub diagnostics: Vec<lsp_types::Diagnostic>,
     /// The server's errors as you type, as lines for the status line; `None` before its first answer.
     pub errors: Option<Vec<String>>,
     /// The program that includes the file, as the server found it.
@@ -79,7 +98,7 @@ pub struct Tab {
     pub unsaved: Option<String>,
     /// Where it was scrolled to when the session was kept, until it is shown.
     pub scroll: Option<f64>,
-    _changes: Subscription,
+    _changes: [Subscription; 2],
 }
 
 impl Tab {
@@ -155,15 +174,25 @@ impl Ide {
                 .soft_wrap(false)
                 .default_value(text.to_string())
         });
-        let changes = cx.subscribe_in(&editor, window, move |this, _, event: &InputEvent, window, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.text_changed(id, window, cx);
-            }
-        });
+        let changes = cx.subscribe_in(
+            &editor,
+            window,
+            move |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    let before = this.index_of(id).map(|ix| this.tabs[ix].seen.clone());
+                    if this.text_changed(id, window, cx) {
+                        this.hint_after_typing(id, &before.unwrap_or_default(), cx);
+                    }
+                }
+                InputEvent::Blur => this.close_hint(cx),
+                _ => {}
+            },
+        );
+        let moves = cx.observe(&editor, move |this, _, cx| this.hint_follows(id, cx));
         let document = self.client.clone().map(Document::new);
         if let Some(document) = &document {
             document.open(file_uri(&path), format.encoding, text);
-            self.connect(&editor, document, cx);
+            self.connect(id, &editor, document, cx);
         }
         let seen = editor.read(cx).value();
         Tab {
@@ -183,18 +212,20 @@ impl Ide {
             fresh: false,
             started: false,
             declared_line: false,
+            replaced: Vec::new(),
+            diagnostics: Vec::new(),
             errors: None,
             program: None,
             steps: Vec::new(),
             unsaved: None,
             scroll: None,
-            _changes: changes,
+            _changes: [changes, moves],
         }
     }
 
-    /// Gives an editor its completion, hover and definitions from the server. A definition is opened by the window,
-    /// since it may be in another file.
-    fn connect(&self, editor: &Entity<EditorState>, document: &Rc<Document>, cx: &mut Context<Self>) {
+    /// Gives the editor of the tab `id` its completion, hover, definitions and quick fixes from the server. A
+    /// definition is opened by the window, since it may be in another file.
+    fn connect(&self, id: u64, editor: &Entity<EditorState>, document: &Rc<Document>, cx: &mut Context<Self>) {
         let ide = cx.weak_entity();
         editor.update(cx, |state, cx| {
             let providers = Rc::new(ServerProviders(document.clone()));
@@ -203,6 +234,7 @@ impl Ide {
             lsp.hover_provider = Some(providers.clone());
             lsp.definition_provider = Some(providers);
             lsp.semantic_tokens_provider = Some(Rc::new(LocalColors));
+            lsp.code_action_providers = vec![Rc::new(QuickFixes { ide: ide.clone(), id })];
             lsp.show_document = Some(Rc::new(move |params, window, cx| {
                 let Some(path) = path_of(params.uri.as_str()) else {
                     return false;
@@ -211,7 +243,7 @@ impl Ide {
                 let ide = ide.clone();
                 // The editor is being updated here, and going to the place updates it again.
                 window.defer(cx, move |window, cx| {
-                    let _ = ide.update(cx, |ide, cx| ide.go_to_file(path, Some(at), window, cx));
+                    let _ = ide.update(cx, |ide, cx| ide.go_to_found(path, at, window, cx));
                 });
                 true
             }));
@@ -270,6 +302,9 @@ impl Ide {
     pub(super) fn bring_to_front(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.front = ix;
         self.go_to_line = None;
+        self.rename = None;
+        self.close_hint(cx);
+        self.order_subs();
         self.tab_scroll.scroll_to_item(ix);
         if let Some(scroll) = self.tabs[ix].scroll.take() {
             let editor = self.tabs[ix].editor.clone();
@@ -301,7 +336,18 @@ impl Ide {
         cx: &mut Context<Self>,
     ) {
         let from = Some(self.here(cx));
-        self.open_file(path, Jump { at, from }, window, cx);
+        let utf_16 = false;
+        self.open_file(path, Jump { at, utf_16, from }, window, cx);
+    }
+
+    /// Goes to a place the language server gave, as [`Ide::go_to_file`] does.
+    pub(super) fn go_to_found(&mut self, path: PathBuf, at: (u32, u32), window: &mut Window, cx: &mut Context<Self>) {
+        let jump = Jump {
+            at: Some(at),
+            utf_16: true,
+            from: Some(self.here(cx)),
+        };
+        self.open_file(path, jump, window, cx);
     }
 
     /// Shows the file `path`: its tab when it is open, else a new one. A file that cannot be read changes nothing but
@@ -383,8 +429,12 @@ impl Ide {
     /// Ends a jump: the tab comes to the front, the cursor goes to its place, and both places are remembered.
     fn arrive(&mut self, ix: usize, jump: Jump, window: &mut Window, cx: &mut Context<Self>) {
         self.bring_to_front(ix, window, cx);
-        if let Some(at) = jump.at {
-            self.put_cursor(at, window, cx);
+        if let Some((line, mut column)) = jump.at {
+            if jump.utf_16 {
+                let text = self.tab().editor.read(cx).value();
+                column = crate::edits::character_column(&text, Position::new(line, column));
+            }
+            self.put_cursor((line, column), window, cx);
         }
         // The program jumped from may be the untouched first one, whose place this tab has taken.
         if let Some(from) = jump.from.filter(|from| self.tab_of(&from.path).is_some()) {
@@ -396,8 +446,8 @@ impl Ide {
     /// Goes to another tab, as a click on it does.
     pub(super) fn go_to_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix != self.front && ix < self.tabs.len() {
-            let from = Some(self.here(cx));
-            self.arrive(ix, Jump { at: None, from }, window, cx);
+            let from = self.here(cx);
+            self.arrive(ix, Jump::leaving(from), window, cx);
         }
     }
 
@@ -413,10 +463,10 @@ impl Ide {
 
     /// Ctrl+N: a new, empty program in a tab of its own.
     pub(super) fn new_program(&mut self, _: &NewProgram, window: &mut Window, cx: &mut Context<Self>) {
-        let from = Some(self.here(cx));
+        let from = self.here(cx);
         let tab = self.new_tab("", false, window, cx);
         let ix = self.add_tab(tab);
-        self.arrive(ix, Jump { at: None, from }, window, cx);
+        self.arrive(ix, Jump::leaving(from), window, cx);
     }
 
     /// Ctrl+O: asks for a file and shows it.
@@ -514,6 +564,7 @@ impl Ide {
         }
         let front = if self.front > ix { self.front - 1 } else { self.front };
         self.bring_to_front(front.min(self.tabs.len() - 1), window, cx);
+        self.subs_may_have_changed(cx);
     }
 
     /// Ctrl+Shift+T: opens the file of the last closed tab again, at its cursor.

@@ -4,7 +4,7 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::diff::Diff;
-use gpui_kit::component::input::{Editor, Input};
+use gpui_kit::component::input::{Editor, Escape, Input};
 use gpui_kit::component::label::Label;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -14,11 +14,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::saving::Row;
+use super::tools::SubRow;
 use super::{BottomTab, Ide, Panel, RightTab, Status, message_label};
 use crate::compiler::Severity;
 use crate::menus::{
-    CloseGoToLine, ClosePanel, GO_TO_LINE_CONTEXT, NewProgram, OpenProgram, PANEL_CONTEXT, RunProgram, SaveProgram,
-    ShowHelp,
+    CloseGoToLine, ClosePanel, CloseRename, GO_TO_LINE_CONTEXT, NewProgram, OpenProgram, PANEL_CONTEXT, RENAME_CONTEXT,
+    RunProgram, SaveProgram, ShowHelp,
 };
 
 /// The sizes a panel opens at the first time.
@@ -374,17 +375,190 @@ impl Ide {
         let body = match self.bottom_tab {
             BottomTab::Problems => self.render_problems(cx).into_any_element(),
             BottomTab::Output => self.render_output(cx).into_any_element(),
+            BottomTab::FindResults => self.render_uses(cx),
         };
         let label = SharedString::from(self.bottom_tab.name());
         self.render_panel(Panel::Bottom, label, tabs, body, cx)
     }
 
-    /// The left panel. Nothing opens it yet; the SUBs list comes in a later change.
+    /// The left panel: the SUBs list, under a box to find one by typing.
     fn render_left(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.left_open {
             return div().into_any_element();
         }
-        self.render_panel(Panel::Left, "Left".into(), Label::new(""), div(), cx)
+        let rows = self.sub_rows(cx);
+        let list = if rows.is_empty() {
+            let why = if self.client.is_none() {
+                "The list comes from the language server, which is not running."
+            } else if self.subs.is_empty() {
+                "No SUB or FUNCTION."
+            } else {
+                "No name contains this."
+            };
+            Label::new(why)
+                .p_2()
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element()
+        } else {
+            // Only the rows in view are drawn: a large program has hundreds.
+            uniform_list(
+                "subs",
+                rows.len(),
+                cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .filter_map(|ix| Some((ix, rows.get(ix)?)))
+                        .map(|(ix, row)| match row {
+                            SubRow::File(name) => div()
+                                .id(("sub-file", ix))
+                                .test_support()
+                                .aria_label(name.clone())
+                                .px_2()
+                                .py_0p5()
+                                .child(
+                                    Label::new(name.clone())
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground),
+                                )
+                                .into_any_element(),
+                            SubRow::Sub(sub) => {
+                                let place = (sub.path.clone(), (sub.line, sub.column));
+                                h_flex()
+                                    .pl_3()
+                                    .child(
+                                        Button::new(("sub", ix))
+                                            .ghost()
+                                            .small()
+                                            .label(sub.label.clone())
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.go_to_found(place.0.clone(), place.1, window, cx);
+                                            })),
+                                    )
+                                    .into_any_element()
+                            }
+                        })
+                        .collect()
+                }),
+            )
+            .size_full()
+            .into_any_element()
+        };
+        let body = v_flex()
+            .size_full()
+            .child(div().p_1().child(Input::new(&self.sub_filter).small()))
+            .child(div().flex_1().min_h_0().child(list));
+        self.render_panel(Panel::Left, "SUBs".into(), Label::new("SUBs"), body, cx)
+    }
+
+    /// The uses of a name, each a button that goes to it.
+    fn render_uses(&self, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let Some(uses) = &self.uses else {
+            return Label::new("Shift+F12 lists the uses of the name under the cursor.")
+                .p_2()
+                .text_color(muted)
+                .into_any_element();
+        };
+        let rows = uses.rows.clone();
+        let list = uniform_list(
+            "uses",
+            rows.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .filter_map(|ix| Some((ix, rows.get(ix)?)))
+                    .map(|(ix, found)| {
+                        let place = (found.path.clone(), (found.line, found.column));
+                        h_flex().child(
+                            Button::new(("use", ix))
+                                .ghost()
+                                .small()
+                                .label(found.label.clone())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.go_to_found(place.0.clone(), place.1, window, cx);
+                                })),
+                        )
+                    })
+                    .collect()
+            }),
+        );
+        v_flex()
+            .size_full()
+            .px_2()
+            .py_1()
+            .child(Label::new(uses.title.clone()).text_color(muted))
+            .child(div().flex_1().min_h_0().child(list.size_full()))
+            .into_any_element()
+    }
+
+    /// The question for a new name, above the code, with the server's reason when it refused one.
+    fn render_rename(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let question = self.rename.as_ref()?;
+        let title = format!("Rename {} to", question.old);
+        let says = question.refused.clone().unwrap_or_else(|| title.clone());
+        let bar = h_flex()
+            .id("rename")
+            .test_support()
+            .aria_label(says)
+            .key_context(RENAME_CONTEXT)
+            .on_action(cx.listener(Self::close_rename))
+            .gap_2()
+            .px_3()
+            .py_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(Label::new(title))
+            .child(div().w(px(240.)).child(Input::new(&question.input).small()))
+            .child(
+                Label::new(question.refused.clone().unwrap_or_default())
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(cx.theme().danger),
+            )
+            .child(
+                Button::new("close-rename")
+                    .ghost()
+                    .xsmall()
+                    .label("✕")
+                    .tooltip("Close (Esc)")
+                    .on_click(cx.listener(|this, _, window, cx| this.close_rename(&CloseRename, window, cx))),
+            );
+        Some(bar.into_any_element())
+    }
+
+    /// The form of the call at the cursor, above its line, with the current argument in bold.
+    fn render_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let hint = self.hint.as_ref()?;
+        let caret = self.tab().editor.read(cx).prepaint_caret_geometry()?;
+        let top = caret.cursor_bounds().origin.y + caret.scroll_offset().y;
+        let code = caret.input_bounds();
+        if top < code.top() || top > code.bottom() {
+            return None;
+        }
+        let forms = hint.forms.iter().map(|form| {
+            let bold = HighlightStyle {
+                font_weight: Some(FontWeight::BOLD),
+                color: Some(cx.theme().primary),
+                ..Default::default()
+            };
+            let marked = form.argument.clone().map(|range| (range, bold));
+            StyledText::new(form.label.clone()).with_highlights(marked)
+        });
+        let popup = v_flex()
+            .id("parameter-hint")
+            .test_support()
+            .aria_label(hint.says())
+            .max_w(px(560.))
+            .px_2()
+            .py_1()
+            .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .text_color(cx.theme().popover_foreground)
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_size(cx.theme().mono_font_size)
+            .children(forms);
+        let place = point(caret.cursor_bounds().origin.x, top - px(4.));
+        Some(deferred(anchored().anchor(Anchor::BottomLeft).position(place).child(popup)).into_any_element())
     }
 
     /// The last build's messages, each a button that goes to its line.
@@ -505,7 +679,22 @@ impl Render for Ide {
             .children(self.render_tabs(cx))
             .children(self.render_conflict(cx))
             .children(self.render_line_question(cx))
-            .child(div().flex_1().min_h_0().child(editor));
+            .children(self.render_rename(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    // Before the editor's own Esc, which is the completion list's while that is open.
+                    .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                        let listing = this.tab().editor.read(cx).completion_menu_state().open;
+                        if this.hint.is_some() && !listing {
+                            this.close_hint(cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(editor)
+                    .children(self.render_hint(cx)),
+            );
         self.size_panels_opened_first(window, cx);
         // Every panel is always in its group, hidden while closed, so that the group keeps the size it was given.
         let middle = v_resizable("rows")
@@ -564,6 +753,11 @@ impl Render for Ide {
             .on_action(cx.listener(Self::read_as_utf8))
             .on_action(cx.listener(Self::convert_to_utf8))
             .on_action(cx.listener(Self::convert_to_cp437))
+            .on_action(cx.listener(Self::show_subs))
+            .on_action(cx.listener(Self::start_rename))
+            .on_action(cx.listener(Self::find_uses))
+            .on_action(cx.listener(Self::format_file))
+            .on_action(cx.listener(Self::parameter_hint))
             .child(
                 div()
                     .h(px(30.))

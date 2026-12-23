@@ -65,14 +65,17 @@ impl Ide {
         Some(cx.background_spawn(smol::future::or(answered, late)))
     }
 
-    /// The text of a tab changed. What the IDE changed itself is dealt with where it did so.
-    pub(super) fn text_changed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.index_of(id) else { return };
+    /// The text of a tab changed. What the IDE changed itself is dealt with where it did so. The answer is whether
+    /// there was a change not seen yet.
+    pub(super) fn text_changed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.index_of(id) else { return false };
         let tab = &mut self.tabs[ix];
         let text = tab.editor.read(cx).value();
         if text == tab.seen {
-            return;
+            return false;
         }
+        self.cursor_after_undo(ix, cx);
+        let tab = &mut self.tabs[ix];
         let before = std::mem::replace(&mut tab.seen, text.clone());
         // Undo and Redo over a change of the format change the format too.
         let format = tab.steps.iter().rev().find_map(|step| {
@@ -100,6 +103,7 @@ impl Ide {
         self.declare_new(id, window, cx);
         self.keep_soon(cx);
         cx.notify();
+        true
     }
 
     /// Puts the line that declares UTF-8 first in a new program that has just got a character above 127, when nothing

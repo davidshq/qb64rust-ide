@@ -27,8 +27,8 @@ holds a command.
 
 ### Requirement: The Edit menu acts on the code
 
-The Edit menu SHALL hold Undo, Redo, Cut, Copy, Paste and Select All, and each SHALL act on the editor as its key
-does.
+The Edit menu SHALL hold Undo, Redo, Cut, Copy, Paste, Select All, Rename, Quick Fix, Format This File and Parameter
+Hint, and each SHALL act on the editor as its key does.
 
 #### Scenario: Undo from the menu
 - **WHEN** the user types `X` in the editor and chooses Undo in the Edit menu
@@ -47,7 +47,8 @@ on the toolbar SHALL also be in a menu.
 
 Around the code the window SHALL have a right panel for what is read beside the code, a bottom panel for lists
 and the program's output, and a left panel for moving around the program. Help and History SHALL open only on the
-right, as tabs of that panel; Problems and Output SHALL open only at the bottom.
+right, as tabs of that panel; Problems, Output and Find Results SHALL open only at the bottom; SUBs SHALL open only on
+the left.
 
 #### Scenario: The first start
 - **WHEN** the IDE starts
@@ -106,8 +107,8 @@ start SHALL not open a panel.
 
 ### Requirement: The Search menu finds and goes to places
 
-The Search menu SHALL hold Find, Replace, Go to Line, Go Back and Go Forward, each acting on the code as its key
-does.
+The Search menu SHALL hold Find, Replace, Find All Uses, Go to Line, Go Back and Go Forward, each acting on the code as
+its key does.
 
 #### Scenario: Find from the menu
 - **WHEN** the user chooses Find in the Search menu

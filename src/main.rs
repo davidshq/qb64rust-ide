@@ -8,6 +8,7 @@
 
 mod app;
 mod compiler;
+mod edits;
 mod files;
 #[cfg(test)]
 mod files_tests;
@@ -24,6 +25,8 @@ mod providers;
 mod screenshot_tests;
 mod session;
 mod setup;
+#[cfg(test)]
+mod tools_tests;
 #[cfg(test)]
 mod window_tests;
 
