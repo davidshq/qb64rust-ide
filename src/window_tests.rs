@@ -5,15 +5,19 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{App, AppContext, Entity, TestAppContext, WindowHandle, px, size};
+use gpui_kit::{App, AppContext, Entity, TestAppContext, VisualTestContext, WindowHandle, px, size};
 
 use crate::app::Ide;
 use crate::compiler::{Built, Message, Severity};
-use crate::setup::{Dialogs, PathAnswer, Setup};
+use crate::lsp_client::LspClient;
+use crate::menus::MenuState;
+use crate::session::Session;
+use crate::setup::{CloseAnswer, CloseQuestion, Dialogs, PathAnswer, Setup};
 
 /// The key that saves: Cmd on macOS, Ctrl elsewhere.
 pub const SAVE: &str = if cfg!(target_os = "macos") { "cmd-s" } else { "ctrl-s" };
@@ -24,12 +28,24 @@ pub struct QueuedDialogs {
     answers: RefCell<VecDeque<PathBuf>>,
     asked: Cell<usize>,
     save_folders: RefCell<Vec<PathBuf>>,
+    close_answers: RefCell<VecDeque<CloseAnswer>>,
+    closed_names: RefCell<Vec<String>>,
 }
 
 impl QueuedDialogs {
     /// Queues the path the next dialog answers.
     pub fn answer(&self, path: PathBuf) {
         self.answers.borrow_mut().push_back(path);
+    }
+
+    /// Queues what the next question about unsaved changes answers.
+    pub fn answer_close(&self, answer: CloseAnswer) {
+        self.close_answers.borrow_mut().push_back(answer);
+    }
+
+    /// The files the user was asked about when their tabs closed, in order.
+    pub fn closed_names(&self) -> Vec<String> {
+        self.closed_names.borrow().clone()
     }
 
     /// The folders the save dialogs started in, in order.
@@ -60,6 +76,13 @@ impl Dialogs for QueuedDialogs {
     /// Answers the next queued path.
     fn open_path(&self, _cx: &mut App) -> PathAnswer {
         self.next()
+    }
+
+    /// Answers the next queued answer, or Cancel when none is queued.
+    fn close_tab(&self, name: &str, _window: &mut gpui_kit::Window, _cx: &mut App) -> CloseQuestion {
+        self.closed_names.borrow_mut().push(name.to_string());
+        let answer = self.close_answers.borrow_mut().pop_front();
+        Box::pin(async move { answer.unwrap_or(CloseAnswer::Cancel) })
     }
 }
 
@@ -96,12 +119,26 @@ pub struct Fixture {
 impl Fixture {
     /// Opens the window with no compiler, a scratch folder and queued dialogs.
     pub fn open(cx: &mut TestAppContext) -> Self {
+        Self::open_with(cx, None)
+    }
+
+    /// Opens it with this server, if any.
+    pub fn open_with(cx: &mut TestAppContext, server: Option<Arc<LspClient>>) -> Self {
+        Self::open_in(cx, Scratch::new(), server)
+    }
+
+    /// Opens it in a scratch folder that a test has filled.
+    pub fn open_in(cx: &mut TestAppContext, scratch: Scratch, server: Option<Arc<LspClient>>) -> Self {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::highlight::register(cx);
             crate::menus::init(cx);
         });
-        let scratch = Scratch::new();
+        Self::start(cx, scratch, server)
+    }
+
+    /// Starts the IDE as `main` does.
+    fn start(cx: &mut TestAppContext, scratch: Scratch, server: Option<Arc<LspClient>>) -> Self {
         let dialogs = Rc::new(QueuedDialogs::default());
         let setup = Setup {
             compiler: None,
@@ -109,11 +146,14 @@ impl Fixture {
             reference: None,
             untitled_folder: scratch.0.join("untitled"),
             documents: scratch.0.clone(),
+            data: scratch.0.join("data"),
             dialogs: dialogs.clone(),
+            server,
         };
+        let (session, restored) = Session::open(&setup.data);
         let mut ide = None;
         let window = cx.open_window(size(px(1100.), px(720.)), |window, cx| {
-            let view = cx.new(|cx| Ide::new(setup, window, cx));
+            let view = cx.new(|cx| Ide::new(setup, session, restored, window, cx));
             ide = Some(view.clone());
             Root::new(view, window, cx)
         });
@@ -124,6 +164,101 @@ impl Fixture {
             dialogs,
             scratch,
         }
+    }
+
+    /// Clicks the window's close button; says whether the window may close.
+    pub fn click_close(&self, cx: &mut TestAppContext) -> bool {
+        VisualTestContext::from_window(self.window.into(), cx).simulate_close()
+    }
+
+    /// Ends the IDE with no chance to write anything, as from the Task Manager. Its folder stays.
+    pub fn kill(self, cx: &mut TestAppContext) -> Scratch {
+        let Self {
+            window, ide, scratch, ..
+        } = self;
+        drop(ide);
+        cx.update_window(window.into(), |_, window, _| window.remove_window())
+            .unwrap();
+        cx.run_until_parked();
+        scratch
+    }
+
+    /// Closes the window as the user does and starts the IDE again on the same folders.
+    pub fn restart(self, cx: &mut TestAppContext) -> Self {
+        self.restart_after(cx, |_| {})
+    }
+
+    /// [`Fixture::restart`] with this server.
+    pub fn restart_with(self, cx: &mut TestAppContext, server: Arc<LspClient>) -> Self {
+        assert!(self.click_close(cx), "the window closes with no question");
+        let scratch = self.kill(cx);
+        Self::start(cx, scratch, Some(server))
+    }
+
+    /// [`Fixture::restart`] with something done to the folder in between.
+    pub fn restart_after(self, cx: &mut TestAppContext, between: impl FnOnce(&Path)) -> Self {
+        assert!(self.click_close(cx), "the window closes with no question");
+        let scratch = self.kill(cx);
+        between(&scratch.0);
+        Self::start(cx, scratch, None)
+    }
+
+    /// Writes a file in the scratch folder, making its folders, and returns its path.
+    pub fn write(&self, name: &str, content: impl AsRef<[u8]>) -> PathBuf {
+        let path = self.scratch.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, content).unwrap();
+        path
+    }
+
+    /// Writes a file and opens it from the File menu.
+    pub fn open_file(&self, cx: &mut TestAppContext, name: &str, content: impl AsRef<[u8]>) -> PathBuf {
+        let path = self.write(name, content);
+        self.dialogs.answer(path.clone());
+        self.choose(cx, "File", "Open…");
+        path
+    }
+
+    /// Presses a key in the code, and lets what it started finish. `ctrl-` is Cmd on macOS where the menus use it.
+    pub fn press(&self, cx: &mut TestAppContext, key: &str) {
+        self.with(cx, |window, cx| window.press(key, cx));
+        cx.run_until_parked();
+    }
+
+    /// Types at the start of the code.
+    pub fn type_first(&self, cx: &mut TestAppContext, text: &str) {
+        self.click_code(cx);
+        self.press(cx, "ctrl-home");
+        self.with(cx, |window, cx| window.input(text, cx));
+        cx.run_until_parked();
+    }
+
+    /// The names of the open files, a changed one with a `*`, the one in front in brackets.
+    pub fn files(&self, cx: &mut TestAppContext) -> String {
+        cx.update(|cx| {
+            let ide = self.ide.read(cx);
+            ide.open_files()
+                .into_iter()
+                .enumerate()
+                .map(|(ix, (name, _, changed))| {
+                    let name = format!("{name}{}", if changed { "*" } else { "" });
+                    if ix == ide.front_index() {
+                        format!("[{name}]")
+                    } else {
+                        name
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    }
+
+    /// The cursor's line and column, both from 1.
+    pub fn cursor(&self, cx: &mut TestAppContext) -> (u32, u32) {
+        cx.update(|cx| {
+            let position = self.ide.read(cx).editor().read(cx).cursor_position();
+            (position.line + 1, position.character + 1)
+        })
     }
 
     /// Runs `f` on the window, after drawing a frame.
@@ -147,7 +282,7 @@ impl Fixture {
 
     /// Opens the menu named `menu` in the menu bar and leaves it open.
     pub fn open_menu(&self, cx: &mut TestAppContext, menu: &str) {
-        let ix = crate::menus::app_menus(false)
+        let ix = crate::menus::app_menus(&MenuState::default())
             .iter()
             .position(|m| m.name.as_ref() == menu)
             .unwrap_or_else(|| panic!("no menu {menu}"));
@@ -240,7 +375,9 @@ fn save_asks_the_first_time_and_then_writes_without_asking(cx: &mut TestAppConte
     fixture.with(cx, |window, cx| window.click("save", cx));
     cx.run_until_parked();
     assert_eq!(fixture.dialogs.asked(), 1);
-    assert_eq!(std::fs::read_to_string(&hello).unwrap(), fixture.code(cx));
+    let ending = if cfg!(windows) { "\r\n" } else { "\n" };
+    let expected = fixture.code(cx).replace('\n', ending);
+    assert_eq!(std::fs::read_to_string(&hello).unwrap(), expected);
     assert_eq!(fixture.label(cx, "program-name"), "hello.bas");
 
     fixture.click_code(cx);
@@ -280,7 +417,22 @@ fn open_shows_the_program_and_its_name(cx: &mut TestAppContext) {
 fn the_menu_bar_holds_file_run_and_help(cx: &mut TestAppContext) {
     let fixture = Fixture::open(cx);
     fixture.open_menu(cx, "File");
-    assert_eq!(fixture.menu_items(cx), ["New", "Open…", "Save", "Save As…", "Exit"]);
+    assert_eq!(
+        fixture.menu_items(cx),
+        [
+            "New",
+            "Open…",
+            "Open Recent",
+            "Save",
+            "Save As…",
+            "Save All",
+            "Close Tab",
+            "Reopen Closed Tab",
+            "History of This File",
+            "Encoding",
+            "Exit"
+        ]
+    );
 }
 
 #[gpui_kit::test]
@@ -289,7 +441,7 @@ fn the_file_menu_shows_the_keys(cx: &mut TestAppContext) {
     fixture.open_menu(cx, "File");
     let painted = fixture.painted(cx);
     let modifier = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
-    for key in ["N", "O", "S"] {
+    for key in ["N", "O", "S", "W"] {
         let shown = format!("{modifier}{key}");
         assert!(painted.contains(&shown), "{shown} is not in {painted:?}");
     }
@@ -359,10 +511,10 @@ fn undo_from_the_edit_menu_removes_what_was_typed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn find_from_the_edit_menu_opens_the_find_bar(cx: &mut TestAppContext) {
+fn find_from_the_search_menu_opens_the_find_bar(cx: &mut TestAppContext) {
     let fixture = Fixture::open(cx);
     fixture.click_code(cx);
-    fixture.choose(cx, "Edit", "Find…");
+    fixture.choose(cx, "Search", "Find…");
     let open = cx.update(|cx| fixture.ide.read(cx).editor().read(cx).search_session().open);
     assert!(open, "the find bar is open");
 }
@@ -406,6 +558,41 @@ fn save_as_writes_a_new_file_and_leaves_the_old_one(cx: &mut TestAppContext) {
     assert!(std::fs::read_to_string(&hello2).unwrap().contains('X'));
     assert_eq!(fixture.label(cx, "program-name"), "hello2.bas");
     assert_eq!(cx.update(|cx| fixture.ide.read(cx).path().to_path_buf()), hello2);
+}
+
+/// A name typed without an extension gets the one of the file, `.bas` for a new program.
+#[gpui_kit::test]
+fn save_as_adds_the_extension(cx: &mut TestAppContext) {
+    let fixture = Fixture::open(cx);
+    let folder = fixture.scratch.0.clone();
+    fixture.dialogs.answer(folder.join("plain"));
+    fixture.choose(cx, "File", "Save As…");
+    assert_eq!(fixture.label(cx, "program-name"), "plain.bas");
+    assert!(folder.join("plain.bas").exists() && !folder.join("plain").exists());
+
+    fixture.open_file(cx, "turn.bm", "SUB T\nEND SUB\n");
+    fixture.dialogs.answer(folder.join("turn2"));
+    fixture.choose(cx, "File", "Save As…");
+    assert_eq!(fixture.label(cx, "program-name"), "turn2.bm");
+
+    // A file with no extension that is there was chosen, and the dialog asked about it.
+    std::fs::write(folder.join("notes"), "old").unwrap();
+    fixture.dialogs.answer(folder.join("notes"));
+    fixture.choose(cx, "File", "Save As…");
+    assert_eq!(fixture.label(cx, "program-name"), "notes");
+}
+
+/// The dialog asked about `plain`, so `plain.bas` is not written over.
+#[gpui_kit::test]
+fn an_added_extension_replaces_no_file(cx: &mut TestAppContext) {
+    let fixture = Fixture::open(cx);
+    let taken = fixture.write("plain.bas", "PRINT 1\n");
+    fixture.dialogs.answer(fixture.scratch.0.join("plain"));
+    fixture.choose(cx, "File", "Save As…");
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "PRINT 1\n");
+    let status = fixture.label(cx, "status");
+    assert!(status.contains("plain.bas exists already"), "status: {status}");
+    assert_eq!(fixture.label(cx, "program-name"), "Untitled");
 }
 
 #[gpui_kit::test]
@@ -658,7 +845,7 @@ fn a_failed_build_opens_problems_and_a_click_goes_to_the_line(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn a_problem_in_a_header_names_it_and_a_click_stays(cx: &mut TestAppContext) {
+fn a_problem_in_a_header_that_is_gone_names_it_and_a_click_stays(cx: &mut TestAppContext) {
     let fixture = Fixture::open(cx);
     open_four_lines(&fixture, cx);
     let before = cursor_line(&fixture, cx);
@@ -676,6 +863,8 @@ fn a_problem_in_a_header_names_it_and_a_click_stays(cx: &mut TestAppContext) {
         before,
         "a line of a header is not a line of the program"
     );
+    let status = fixture.label(cx, "status");
+    assert!(status.contains("bad.h was not found"), "status: {status}");
 }
 
 #[gpui_kit::test]

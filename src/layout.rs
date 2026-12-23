@@ -3,18 +3,23 @@
 //! commands are in `app.rs`.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Editor;
+use gpui_kit::component::diff::Diff;
+use gpui_kit::component::input::{Editor, Input};
 use gpui_kit::component::label::Label;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{ActiveTheme, Disableable as _, Sizable, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable as _, Selectable as _, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{BottomTab, Ide, Panel, Status, message_label};
+use super::saving::Row;
+use super::{BottomTab, Ide, Panel, RightTab, Status, message_label};
 use crate::compiler::Severity;
-use crate::menus::{ClosePanel, NewProgram, OpenProgram, PANEL_CONTEXT, RunProgram, SaveProgram, ShowHelp};
+use crate::menus::{
+    CloseGoToLine, ClosePanel, GO_TO_LINE_CONTEXT, NewProgram, OpenProgram, PANEL_CONTEXT, RunProgram, SaveProgram,
+    ShowHelp,
+};
 
 /// The sizes a panel opens at the first time.
 const LEFT_WIDTH: f32 = 240.;
@@ -24,7 +29,7 @@ const BOTTOM_HEIGHT: f32 = 200.;
 impl Ide {
     /// The toolbar: the program's name, then the commands.
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let building = self.status == Status::Building;
+        let building = self.building;
         h_flex()
             .gap_2()
             .px_3()
@@ -39,6 +44,15 @@ impl Ide {
                     .disabled(building || self.setup.compiler.is_none())
                     .on_click(cx.listener(|this, _, window, cx| this.run_program(&RunProgram, window, cx))),
             )
+            .when_some(self.other_program(), |bar, program| {
+                bar.child(
+                    div()
+                        .id("run-target")
+                        .test_support()
+                        .aria_label(program.clone())
+                        .child(Label::new(format!("runs {program}")).text_color(cx.theme().muted_foreground)),
+                )
+            })
             .child(
                 Button::new("new")
                     .ghost()
@@ -118,23 +132,226 @@ impl Ide {
             .into_any_element()
     }
 
-    /// The right panel: the page of the reference, or About.
+    /// The right panel: its tabs, and the page of the reference or the history of the file in front.
     fn render_right(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(help) = &self.help else {
+        if !self.right_open {
+            return div().into_any_element();
+        }
+        let selected = RightTab::ALL.iter().position(|tab| *tab == self.right_tab).unwrap_or(0);
+        let tabs = TabBar::new("right-tabs")
+            .small()
+            .selected_index(selected)
+            .on_click(cx.listener(|this, ix: &usize, _, cx| this.open_right(RightTab::ALL[*ix], cx)))
+            .children(RightTab::ALL.map(|tab| Tab::new().label(tab.name())));
+        let (label, body) = match (self.right_tab, &self.help) {
+            (RightTab::History, _) => ("History".into(), self.render_history(cx)),
+            (RightTab::Help, None) => (
+                "Help".into(),
+                Label::new("F1 shows the page of the word under the cursor.")
+                    .p_3()
+                    .text_color(cx.theme().muted_foreground)
+                    .into_any_element(),
+            ),
+            (RightTab::Help, Some(help)) => (
+                help.title.clone(),
+                div()
+                    .id("help-page")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .px_3()
+                    .child(TextView::markdown("help-text", help.text.clone()))
+                    .into_any_element(),
+            ),
+        };
+        self.render_panel(Panel::Right, label, tabs, body, cx)
+    }
+
+    /// The history of the file in front: its versions, and under them what differs between the chosen one and the
+    /// editor's text.
+    fn render_history(&self, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let Some(versions) = &self.versions else {
             return div().into_any_element();
         };
-        self.render_panel(
-            Panel::Right,
-            help.title.clone(),
-            Label::new(help.title.clone()),
-            div()
-                .id("help-page")
-                .size_full()
-                .overflow_y_scroll()
-                .px_3()
-                .child(TextView::markdown("help-text", help.text.clone())),
-            cx,
-        )
+        let chosen = versions.chosen.as_ref().map(|(ix, _)| *ix);
+        let rows = versions.rows.iter().enumerate().map(|(ix, row)| {
+            let label = match row {
+                Row::Disk(_) => "The file on disk".to_string(),
+                Row::Version(version) => version.when(),
+            };
+            Button::new(("version", ix))
+                .ghost()
+                .small()
+                .label(label)
+                .selected(chosen == Some(ix))
+                .on_click(cx.listener(move |this, _, _, cx| this.choose_version(ix, cx)))
+        });
+        let note = match (self.history.limits.off(), versions.rows.is_empty()) {
+            (true, _) => Some("The history is turned off in settings.json: a save adds no version."),
+            (false, true) => Some("No version yet. Versions of a file are kept from its first save on."),
+            (false, false) => None,
+        };
+        let list = v_flex()
+            .id("versions")
+            .items_start()
+            .px_2()
+            .py_1()
+            .max_h(px(200.))
+            .overflow_y_scroll()
+            .children(note.map(|note| Label::new(note).text_color(muted)))
+            .children(rows);
+        let difference = match (&versions.difference, chosen) {
+            (_, None) => None,
+            (Some(difference), _) => Some(Diff::new(difference).header_visible(false).into_any_element()),
+            (None, _) => Some(
+                Label::new("It is the same as the text in the editor.")
+                    .p_2()
+                    .text_color(muted)
+                    .into_any_element(),
+            ),
+        };
+        v_flex()
+            .id("history")
+            .size_full()
+            .child(list)
+            .when_some(difference, |panel, difference| {
+                panel
+                    .child(
+                        h_flex()
+                            .px_2()
+                            .py_1()
+                            .gap_2()
+                            .border_t_1()
+                            .border_color(cx.theme().border)
+                            .child(
+                                Button::new("restore")
+                                    .xsmall()
+                                    .label("Restore")
+                                    .tooltip("Put this version in the editor; Undo takes it back")
+                                    .on_click(cx.listener(|this, _, window, cx| this.restore_version(window, cx))),
+                            )
+                            .child(
+                                Label::new("Red: only in this version. Green: only in the editor.")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_color(muted),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("difference")
+                            .test_support()
+                            .flex_1()
+                            .min_h_0()
+                            .child(difference),
+                    )
+            })
+            .into_any_element()
+    }
+
+    /// The row of tabs, while two or more files are open.
+    fn render_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.tabs.len() < 2 {
+            return None;
+        }
+        let tabs = self.tabs.iter().zip(self.tab_titles()).map(|(tab, title)| {
+            let id = tab.id;
+            let (label, says) = if tab.changed() {
+                (format!("● {title}"), format!("{title}, unsaved"))
+            } else {
+                (title.clone(), title)
+            };
+            Tab::new().label(label).aria_label(says).suffix(
+                Button::new(("close-tab", id))
+                    .ghost()
+                    .xsmall()
+                    .label("✕")
+                    .tooltip("Close")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.close_tab(id, window, cx);
+                    })),
+            )
+        });
+        let bar = TabBar::new("file-tabs")
+            .small()
+            .track_scroll(&self.tab_scroll)
+            .selected_index(self.front)
+            .on_click(cx.listener(|this, ix: &usize, window, cx| this.go_to_tab(*ix, window, cx)))
+            .children(tabs);
+        Some(div().id("tab-row").test_support().child(bar).into_any_element())
+    }
+
+    /// The question above the code when the file in front was changed here and by another program.
+    fn render_conflict(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.tab().conflict.as_ref()?;
+        let text = format!(
+            "{} was changed here, and another program changed it on disk.",
+            self.program_name()
+        );
+        let bar = h_flex()
+            .id("disk-changed")
+            .test_support()
+            .aria_label(text.clone())
+            .gap_2()
+            .px_3()
+            .py_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().muted)
+            .child(Label::new(text).flex_1().min_w_0())
+            .child(
+                Button::new("keep-mine")
+                    .xsmall()
+                    .label("Keep mine")
+                    .on_click(cx.listener(|this, _, window, cx| this.keep_mine(window, cx))),
+            )
+            .child(
+                Button::new("load-disk")
+                    .xsmall()
+                    .label("Load the file")
+                    .on_click(cx.listener(|this, _, window, cx| this.load_from_disk(window, cx))),
+            )
+            .child(
+                Button::new("compare-disk")
+                    .xsmall()
+                    .label("Compare")
+                    .on_click(cx.listener(|this, _, _, cx| this.compare_with_disk(cx))),
+            );
+        Some(bar.into_any_element())
+    }
+
+    /// The question for a line, above the code.
+    fn render_line_question(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let question = self.go_to_line.as_ref()?;
+        let says = if question.wrong {
+            "Type a line number, such as 120"
+        } else {
+            "Go to line"
+        };
+        let bar = h_flex()
+            .id("go-to-line")
+            .test_support()
+            .aria_label(says)
+            .key_context(GO_TO_LINE_CONTEXT)
+            .on_action(cx.listener(Self::close_line_question))
+            .gap_2()
+            .px_3()
+            .py_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(Label::new(says).when(question.wrong, |label| label.text_color(cx.theme().danger)))
+            .child(div().w(px(160.)).child(Input::new(&question.input).small()))
+            .child(div().flex_1())
+            .child(
+                Button::new("close-go-to-line")
+                    .ghost()
+                    .xsmall()
+                    .label("✕")
+                    .tooltip("Close (Esc)")
+                    .on_click(cx.listener(|this, _, window, cx| this.close_line_question(&CloseGoToLine, window, cx))),
+            );
+        Some(bar.into_any_element())
     }
 
     /// The bottom panel: its tabs, and the chosen tab's list.
@@ -173,7 +390,7 @@ impl Ide {
     /// The last build's messages, each a button that goes to its line.
     fn render_problems(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let rows = self.messages.iter().enumerate().map(|(ix, message)| {
-            let label = message_label(message, &self.path);
+            let label = message_label(message, self.is_in_front(message));
             let message = message.clone();
             Button::new(("problem", ix))
                 .ghost()
@@ -226,6 +443,7 @@ impl Ide {
                 continue;
             }
             self.sized[slot] = true;
+            let size = self.panel_sizes[slot].unwrap_or(size);
             window.defer(cx, move |window, cx| {
                 group.update(cx, |state, cx| state.resize_panel(ix, px(size), window, cx));
             });
@@ -241,33 +459,58 @@ impl Ide {
             Status::Running(name) => (format!("Running {name}"), cx.theme().success),
             Status::Ended(line) => (line.clone(), cx.theme().muted_foreground),
             Status::Error(line) => (line.clone(), cx.theme().danger),
+            Status::Note(line) => (line.clone(), cx.theme().foreground),
             Status::Problem(line) => (line.clone(), cx.theme().danger),
         };
+        let encoding = self.encoding().name();
         h_flex()
-            .id("status")
-            .test_support()
-            .aria_label(text.clone())
             .px_3()
             .py_1()
+            .gap_3()
             .border_t_1()
             .border_color(cx.theme().border)
-            .child(Label::new(text).text_color(color))
+            .child(
+                div()
+                    .id("status")
+                    .test_support()
+                    .aria_label(text.clone())
+                    .flex_1()
+                    .min_w_0()
+                    .child(Label::new(text).text_color(color)),
+            )
+            .child(
+                div()
+                    .id("encoding")
+                    .test_support()
+                    .aria_label(encoding)
+                    .child(Label::new(encoding).text_color(cx.theme().muted_foreground)),
+            )
     }
 }
 
 impl Render for Ide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&format!("{} - QB64Rust IDE", self.program_name()));
-        let editor = Editor::new(&self.editor)
+        self.refresh_menus(window, cx);
+        if let Some(handle) = self.keys_to.take() {
+            handle.focus(window, cx);
+        }
+        let editor = Editor::new(&self.tab().editor)
             .bordered(false)
             .h_full()
             .font_family(cx.theme().mono_font_family.clone())
             .text_size(cx.theme().mono_font_size);
+        let code = v_flex()
+            .size_full()
+            .children(self.render_tabs(cx))
+            .children(self.render_conflict(cx))
+            .children(self.render_line_question(cx))
+            .child(div().flex_1().min_h_0().child(editor));
         self.size_panels_opened_first(window, cx);
         // Every panel is always in its group, hidden while closed, so that the group keeps the size it was given.
         let middle = v_resizable("rows")
             .with_state(&self.rows)
-            .child(resizable_panel().child(editor))
+            .child(resizable_panel().child(code))
             .child(
                 resizable_panel()
                     .size(px(BOTTOM_HEIGHT))
@@ -307,6 +550,20 @@ impl Render for Ide {
             .on_action(cx.listener(Self::exit))
             .on_action(cx.listener(Self::show_problems))
             .on_action(cx.listener(Self::show_output))
+            .on_action(cx.listener(Self::save_all))
+            .on_action(cx.listener(Self::open_recent))
+            .on_action(cx.listener(Self::close_front))
+            .on_action(cx.listener(Self::reopen_tab))
+            .on_action(cx.listener(Self::next_tab))
+            .on_action(cx.listener(Self::previous_tab))
+            .on_action(cx.listener(Self::ask_line))
+            .on_action(cx.listener(Self::go_back))
+            .on_action(cx.listener(Self::go_forward))
+            .on_action(cx.listener(Self::show_history))
+            .on_action(cx.listener(Self::read_as_cp437))
+            .on_action(cx.listener(Self::read_as_utf8))
+            .on_action(cx.listener(Self::convert_to_utf8))
+            .on_action(cx.listener(Self::convert_to_cp437))
             .child(
                 div()
                     .h(px(30.))

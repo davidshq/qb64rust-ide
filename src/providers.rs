@@ -19,6 +19,7 @@ use lsp_types::{
 };
 use serde_json::{Value, json};
 
+use crate::files::Encoding;
 use crate::highlight;
 use crate::lsp_client::{Answer, LspClient};
 
@@ -46,20 +47,35 @@ impl Document {
         self.uri.borrow().clone()
     }
 
-    /// Opens `text` under the address `uri`, closing the document that was open before.
-    pub fn open(&self, uri: String, text: &str) {
-        if self.sent.borrow().is_some() {
+    /// Tells the server the document is closed.
+    pub fn close(&self) {
+        if self.sent.borrow_mut().take().is_some() {
             self.client.notify(
                 "textDocument/didClose",
                 json!({ "textDocument": { "uri": self.uri() } }),
             );
         }
+    }
+
+    /// Tells the server the encoding of the document's file, which decides at which byte each character is.
+    pub fn set_encoding(&self, encoding: Encoding) {
+        self.client.notify(
+            "qb64rust/documentEncoding",
+            json!({ "uri": self.uri(), "encoding": encoding.id() }),
+        );
+    }
+
+    /// Opens `text` under the address `uri`, closing the document that was open before. The encoding is sent first, so
+    /// that the server never reads the text in another.
+    pub fn open(&self, uri: String, encoding: Encoding, text: &str) {
+        self.close();
         self.version.set(1);
+        self.uri.borrow_mut().clone_from(&uri);
+        self.set_encoding(encoding);
         self.client.notify(
             "textDocument/didOpen",
             json!({ "textDocument": { "uri": uri, "languageId": "qb64", "version": 1, "text": text } }),
         );
-        *self.uri.borrow_mut() = uri;
         *self.sent.borrow_mut() = Some(text.to_string());
     }
 

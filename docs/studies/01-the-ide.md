@@ -244,11 +244,11 @@ part is a window over it. The step is §8's.
 | | Rename, find all uses, the parameter hint, quick fixes, format, tidy each line (off by default), comment and uncomment | `qb64rust lsp`, the formatter | 1 |
 | | The closing line of a block added (`END SUB`, `NEXT`), and code snippets (§5a) | | 1 |
 | | Expand the selection to the enclosing block (`IF … END IF`, `SUB … END SUB`) on one key, and shrink it back (§6a) | `textDocument/selectionRange`, which `qb64rust lsp` does not answer yet | 1 |
-| | Tabs, go back and forward, go to line | | 1 |
-| | Code page 437 and UTF-8 files, and converting between them | `qb64rust/documentEncoding`, `qb64rust convert` | 1 |
+| | Tabs, go back and forward, go to line | | Built |
+| | Code page 437 and UTF-8 files, and converting between them | `qb64rust/documentEncoding`, `qb64rust/declaredEncoding` | Built |
 | | Split editor, bookmarks | | 4, 6 |
 | **Moving around** | The SUBs list of the whole program (F2) | `qb64rust/program` | 1 |
-| | The folder's files, recent programs, find in files, the command list | | 4 (recent: 1) |
+| | The folder's files, recent programs, find in files, the command list | | 4 (recent: built) |
 | **Running** | Run, build only, check without building, the command line, the Output panel | `qb64rust` | Run built; the rest 1 |
 | | A scratch program: code that runs without being saved as a file or a project (§6a) | `qb64rust` on a temporary file | 1 |
 | | Run in the browser | `qb64rust --target wasm`, `qb64rust serve` | 4 |
@@ -264,8 +264,8 @@ part is a window over it. The step is §8's.
 | | Examples to open; "Run this example" and "Put it in my program" on a help page | The reference's examples with recorded output | 1 |
 | **Projects** | New project, the program's settings as a form, choose the program, clean the build files | `qb64rust init`, `qb64rust.toml` | 4 |
 | **The IDE's own** | Theme, font size, key sets and changing a key, the session restored at the next start | | 1 (keys: 4) |
-| | Work is never lost: closing never asks to save, and unsaved changes come back at the next start (§6a) | | 1 |
-| | A local history: each saved version of each file, kept by the IDE without Git, to compare and restore (§6a) | | 1 |
+| | Work is never lost: closing never asks to save, and unsaved changes come back at the next start (§6a) | | Built |
+| | A local history: each saved version of each file, kept by the IDE without Git, to compare and restore (§6a) | | Built |
 | **Small tools** | The ASCII chart and key codes, the color mixer, a calculator for BASIC expressions, hearing a `PLAY` string and seeing a `DRAW` string, line-number tools, export as HTML, print, the generated C++, converting a QuickBASIC 4.5 binary file | QB64pe's IDE has the first four. `qb64rust --dump cpp` | 6 |
 | **Changes** | What changed since the last save and the last commit, commit, the history of a file | Git, if it is installed. Not designed | 7 |
 | **Getting it** | One installer with the compiler and its C++ toolchain inside; a check for a new version | QB64Rust's release files | 2 |
@@ -297,20 +297,22 @@ to avoid.
 
 ## 7. What it is today
 
-The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, and the first change of step 1,
-`window-frame`. `README.md` lists what it does; the specs are in `openspec\specs\`.
+The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, and three changes of step 1,
+`window-frame`, `installer-trial` and `files-and-session`. `README.md` lists what it does; the specs are in `openspec\specs\`.
 
-- **Built:** the rows marked "Built" in §6. A menu bar (File, Edit, View, Run, Help) and a toolbar of five
-  buttons. The three panels of §5: Help on the right; Problems and Output as tabs at the bottom; the left
-  panel's place, which nothing opens yet. Save As, Exit, and Ctrl+F5.
+- **Built:** the rows marked "Built" in §6. A menu bar (File, Edit, Search, View, Run, Help) and a toolbar of
+  five buttons. The three panels of §5: Help and History as tabs on the right; Problems and Output as tabs at the
+  bottom; the left panel's place, which nothing opens yet. Save As, Save All, Exit, and Ctrl+F5.
 - **Measured on Windows:** the exe is 28.4 MiB. The window appears in about 350 ms. Typing at the end of a
-  5,085-line program is no slower than in a one-line program.
-- **Size:** 3,672 lines of Rust in twelve files, tests included (2026-12-22).
+  5,085-line program is no slower than in a one-line program. With 20 files of 2,000 lines open at the last
+  close, a debug build answers its first command 0.7 s after the start, against 0.4 to 0.5 s with one file
+  (2026-12-23).
+- **Size:** 8,992 lines of Rust in 20 files, tests included (2026-12-23).
 - **A stand-in, against rule 8:** the colors come from a keyword list of ours in `src\highlight.rs`, because
   the server does not answer `textDocument/semanticTokens` yet.
-- **Tests:** 54, of which 34 drive the whole window headless (`src\window_tests.rs`), with no `qb64rust` and
-  no file dialog, and one draws it to a picture through wgpu (`src\screenshot_tests.rs`). The server and the
-  file dialogs are still checked by hand.
+- **Tests:** 164, of which 95 drive the whole window headless (`src\window_tests.rs` and
+  `src\files_tests.rs`), with no `qb64rust` and no file dialog, and one draws it to a picture through wgpu
+  (`src\screenshot_tests.rs`). The real server and the file dialogs are still checked by hand.
 - **A rough installer, measured** (the change `installer-trial`, 2026-12-21; `installer\README.md`). Inno
   Setup 7 builds it, for one user and with no administrator prompt, into `%LOCALAPPDATA%\Programs\QB64RustIDE`,
   with QB64Rust 0.9.0's release zip unchanged inside. With the toolchain's zip inside (version A) it is 194.7 MB;
@@ -345,7 +347,7 @@ After step 5 we try the day's work of §3.
 |---|---|---|
 | 1 | `window-frame` | The window's tests, the menu bar, the three panels, Problems and Output, Save As, Exit. Done |
 | 2 | `installer-trial` | A rough installer, to measure its size and its time to install in Windows Sandbox. Done |
-| 3 | `files-and-session` | Tabs, go back and forward, go to line, recent programs, the session restored, work never lost, the local history, code page 437 and converting |
+| 3 | `files-and-session` | Tabs, go back and forward, go to line, recent programs, the session restored, work never lost, the local history, code page 437 and converting. Done |
 | 4 | `code-tools` | The SUBs list in the left panel, rename, find all uses, the parameter hint, quick fixes, format, tidying, comment and uncomment, the closing line of a block, snippets |
 | 5 | `run-commands` | Build only, check without building, the command line, the program's console output and input in the Output tab, the scratch program |
 | 6 | `help-and-learning` | The reference's contents, index and search, the tutorial, the cookbook, the topic guides, examples that run and go into the program, where each word comes from |

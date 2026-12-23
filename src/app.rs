@@ -1,27 +1,38 @@
-//! The window's state and its commands: the program, the editor, the server, builds, files and help. How it is
-//! drawn is in `layout.rs`.
+//! The window's state and its commands: the server, builds, help, the panels and the places the user goes to. The
+//! open files are in `tabs.rs`, reading and writing them in `saving.rs`, and how it is drawn in `layout.rs`.
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
 
 use gpui_kit::component::highlighter::Diagnostic;
-use gpui_kit::component::input::{EditorState, InputEvent, Position, RopeExt, TabSize};
+use gpui_kit::component::input::{InputEvent, InputState, RopeExt};
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::*;
 use serde_json::Value;
 
 use crate::compiler::{self, Message, Severity};
-use crate::lsp_client::{LspClient, file_uri};
+use crate::files::{Encoding, name_of, same_path};
+use crate::history::History;
+use crate::lsp_client::{LspClient, path_of};
 use crate::menus::{
-    About, Exit, NewProgram, OpenProgram, RunProgram, SaveProgram, SaveProgramAs, ShowHelp, ShowOutput, ShowProblems,
+    About, CloseGoToLine, Exit, GoBack, GoForward, GoToLine, MenuState, RunProgram, ShowHelp, ShowOutput, ShowProblems,
 };
-use crate::providers::{Document, LocalColors, ServerProviders};
+use crate::places::{Place, Places};
+use crate::session::{Closed, Recent, Restored, Session, WindowPlace};
 use crate::setup::Setup;
 
-// A child module, so that the drawing reads the window's state without making it public.
+// Child modules, so that they reach the window's state without making it public.
 #[path = "layout.rs"]
 mod layout;
+#[path = "saving.rs"]
+mod saving;
+#[path = "tabs.rs"]
+mod tabs;
+
+use saving::Versions;
+use tabs::{Jump, Tab};
 
 /// The program a new window starts with.
 const FIRST_PROGRAM: &str = "PRINT \"Hello, world!\"\n";
@@ -41,6 +52,8 @@ pub enum Status {
     Ended(String),
     /// The first error, as the line to show.
     Error(String),
+    /// Something the IDE did that the user should know, such as a file loaded again.
+    Note(String),
     /// Something outside the program went wrong, such as a file that could not be saved.
     Problem(String),
 }
@@ -58,10 +71,40 @@ pub struct HelpPage {
 pub enum Panel {
     /// Moving around the program. Nothing opens it yet.
     Left,
-    /// What is read beside the code: Help.
+    /// What is read beside the code: Help and History.
     Right,
     /// Lists and the program's output: Problems and Output.
     Bottom,
+}
+
+/// The tabs of the right panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RightTab {
+    /// A page of the language reference, or About.
+    Help,
+    /// The versions of the file in front.
+    History,
+}
+
+impl RightTab {
+    /// The tabs in the order they are drawn.
+    pub const ALL: [RightTab; 2] = [RightTab::Help, RightTab::History];
+
+    /// The tab's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            RightTab::Help => "Help",
+            RightTab::History => "History",
+        }
+    }
+}
+
+/// The question for a line, above the code.
+struct LineQuestion {
+    input: Entity<InputState>,
+    /// Whether what was typed is no line number.
+    wrong: bool,
+    _enter: Subscription,
 }
 
 /// The tabs of the bottom panel.
@@ -95,206 +138,329 @@ pub struct Ide {
     /// The sizes of the code and the bottom panel.
     rows: Entity<ResizableState>,
     left_open: bool,
+    right_open: bool,
     bottom_open: bool,
     /// The panels that have been given their first size: left, right, bottom. The library opens a panel that was
     /// hidden from the start at its smallest size, so the window sets its size once, the first time it opens.
     sized: [bool; 3],
+    /// The size the user gave each of them, kept for the next start.
+    panel_sizes: [Option<f32>; 3],
+    right_tab: RightTab,
     bottom_tab: BottomTab,
     /// Where the keys go while a panel has them, so that Esc can close it.
     left_focus: FocusHandle,
     right_focus: FocusHandle,
     bottom_focus: FocusHandle,
-    editor: Entity<EditorState>,
-    document: Option<Rc<Document>>,
-    /// The file the program is in. A new program lives in a file of its own in the temporary folder until it is
-    /// saved, so that the compiler and the server have a file to read.
-    path: PathBuf,
-    /// Whether `path` is a place the user chose.
-    named: bool,
+    /// Where a command put the keys, until the next frame. The menu bar gives them back to where they were before
+    /// when it closes, which is after the command.
+    keys_to: Option<FocusHandle>,
+    /// The open files; there is always one.
+    tabs: Vec<Tab>,
+    /// The index of the one in front.
+    front: usize,
+    /// The number of the next tab.
+    next_tab: u64,
+    /// Where the row of tabs is scrolled to.
+    tab_scroll: ScrollHandle,
+    /// The closed files that can be reopened, the last closed at the end.
+    closed: Vec<Closed>,
+    recent: Recent,
+    /// The recent files, as last read.
+    recent_files: Vec<PathBuf>,
+    /// The language server all open files share.
+    client: Option<Arc<LspClient>>,
+    places: Places,
+    go_to_line: Option<LineQuestion>,
+    history: History,
+    /// The versions in the History tab.
+    versions: Option<Versions>,
+    session: Session,
+    /// The wait before the session is written, and when the first change since the last writing was.
+    keeping: Option<Task<()>>,
+    first_change: Option<Instant>,
+    /// Whether the user was told that unsaved text could not be kept, so that the next close closes.
+    close_anyway: bool,
+    /// Whether a build is under way. The status line may say something else meanwhile.
+    building: bool,
+    window_place: Option<WindowPlace>,
+    /// What the menus were last made from.
+    menus: MenuState,
     setup: Setup,
     status: Status,
     /// The last build's messages.
     messages: Vec<Message>,
     /// Everything the last build printed; `None` before the first build.
     build_output: Option<SharedString>,
-    /// The server's errors as you type, for the status line.
-    live_errors: Vec<String>,
+    /// The program the last build was of, whose folder the messages' files are named from.
+    built: Option<PathBuf>,
     help: Option<HelpPage>,
     _subscriptions: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
 
 impl Ide {
-    /// The window's view, with the server started when the compiler is found.
-    pub fn new(setup: Setup, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let editor = cx.new(|cx| {
-            EditorState::new(window, cx)
-                .language(crate::highlight::LANGUAGE)
-                .line_number(true)
-                .folding(true)
-                .tab_size(TabSize {
-                    tab_size: 4,
-                    hard_tabs: false,
-                })
-                .soft_wrap(false)
-                .default_value(FIRST_PROGRAM)
-        });
-        let path = setup.untitled_path();
-        crate::menus::set_menus(setup.compiler.is_some(), cx);
+    /// The window's view, with the server started when the compiler is found, and with the files of the last session.
+    pub fn new(
+        setup: Setup,
+        session: Session,
+        restored: Restored,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (history, mut problems) = History::open(&setup.data);
+        let recent = Recent::new(&setup.data);
+        let menus = MenuState::default();
+        crate::menus::set_menus(&menus, cx);
         let mut ide = Self {
             menu_bar: AppMenuBar::new(cx),
             columns: cx.new(|_| ResizableState::default()),
             rows: cx.new(|_| ResizableState::default()),
             left_open: false,
+            right_open: false,
             bottom_open: false,
             sized: [false; 3],
+            panel_sizes: restored.panels,
+            right_tab: RightTab::Help,
             bottom_tab: BottomTab::Problems,
             left_focus: cx.focus_handle(),
             right_focus: cx.focus_handle(),
             bottom_focus: cx.focus_handle(),
-            editor: editor.clone(),
-            document: None,
-            path,
-            named: false,
+            tabs: Vec::new(),
+            front: 0,
+            next_tab: 1,
+            tab_scroll: ScrollHandle::new(),
+            closed: restored.closed,
+            recent_files: recent.list(),
+            recent,
+            client: None,
+            places: Places::default(),
+            go_to_line: None,
+            keys_to: None,
+            history,
+            versions: None,
+            session,
+            keeping: None,
+            first_change: None,
+            close_anyway: false,
+            building: false,
+            window_place: None,
+            menus,
             setup,
             status: Status::Ready,
             messages: Vec::new(),
             build_output: None,
-            live_errors: Vec::new(),
+            built: None,
             help: None,
             _subscriptions: Vec::new(),
             _tasks: Vec::new(),
         };
-        let _ = std::fs::write(&ide.path, FIRST_PROGRAM);
-        ide.start_server(cx);
-        ide._subscriptions
-            .push(cx.subscribe(&editor, |this, editor, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change)
-                    && let Some(document) = &this.document
-                {
-                    document.sync(&editor.read(cx).value());
-                }
-            }));
-        let focus = editor.focus_handle(cx);
-        window.defer(cx, move |window, cx| focus.focus(window, cx));
-        if ide.setup.compiler.is_none() {
-            ide.status = no_compiler();
+        let folder = restored.tabs.get(restored.front).filter(|(tab, _)| tab.named);
+        let folder = folder.and_then(|(tab, _)| tab.path.parent().map(Path::to_path_buf));
+        let server = ide.start_server(folder, cx).err();
+        let mut front = 0;
+        problems.splice(0..0, restored.problems);
+        for (ix, (state, text)) in restored.tabs.into_iter().enumerate() {
+            let path = state.path.clone();
+            if ix == restored.front {
+                front = ide.tabs.len();
+            }
+            match ide.restore_tab(state, text, window, cx) {
+                Some(tab) => ide.tabs.push(tab),
+                None => problems.push(format!("{} was not found", path.display())),
+            }
         }
+        if ide.tabs.is_empty() {
+            let first = ide.new_tab(FIRST_PROGRAM, true, window, cx);
+            ide.tabs.push(first);
+        }
+        ide.front = front.min(ide.tabs.len() - 1);
+        ide._subscriptions = vec![
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.look_at_disks(window, cx);
+                }
+            }),
+            cx.observe_window_bounds(window, |this, window, cx| {
+                this.note_window(window);
+                this.keep_soon(cx);
+            }),
+        ];
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            this.update(cx, |ide, cx| ide.may_close(cx)).unwrap_or(true)
+        });
+        // The window is not laid out yet; its first keys go to the code.
+        cx.defer_in(window, move |this, window, cx| {
+            this.note_window(window);
+            this.bring_to_front(this.front, window, cx);
+            if !problems.is_empty() {
+                this.say(Status::Problem(problems.join(". ")), cx);
+            } else if let Some(error) = server {
+                this.say(
+                    Status::Problem(format!("The language server did not start: {error}")),
+                    cx,
+                );
+            }
+        });
         ide
     }
 
-    /// Starts `qb64rust lsp`, connects the editor to it and listens for its diagnostics.
-    fn start_server(&mut self, cx: &mut Context<Self>) {
-        let Some(compiler) = &self.setup.compiler else { return };
-        let folder = self.path.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-        let client = match LspClient::start(compiler, &folder) {
-            Ok(client) => client,
-            Err(error) => {
-                self.status = Status::Problem(format!("The language server did not start: {error}"));
-                return;
+    /// Starts `qb64rust lsp` in `folder`, else in the folder of new programs, and listens for what it sends unasked.
+    /// Without a compiler there is none.
+    fn start_server(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        let folder = folder
+            .filter(|folder| folder.is_dir())
+            .unwrap_or_else(|| self.setup.untitled_folder.clone());
+        #[cfg(test)]
+        let given = self.setup.server.clone();
+        #[cfg(not(test))]
+        let given = None;
+        let client = match (given, &self.setup.compiler) {
+            (Some(client), _) => client,
+            (None, Some(compiler)) => {
+                std::fs::create_dir_all(&folder)?;
+                LspClient::start(compiler, &folder)?
             }
+            (None, None) => return Ok(()),
         };
-        let document = Document::new(client.clone());
-        document.open(file_uri(&self.path), &self.editor.read(cx).value());
-        self.editor.update(cx, |state, cx| {
-            let providers = Rc::new(ServerProviders(document.clone()));
-            let lsp = state.lsp_mut();
-            lsp.completion_provider = Some(providers.clone());
-            lsp.hover_provider = Some(providers.clone());
-            lsp.definition_provider = Some(providers);
-            lsp.semantic_tokens_provider = Some(Rc::new(LocalColors));
-            cx.notify();
-        });
-        self.document = Some(document);
         let notifications = client.notifications.clone();
+        self.client = Some(client);
         self._tasks.push(cx.spawn(async move |this, cx| {
             while let Ok((method, params)) = notifications.recv().await {
-                if method != "textDocument/publishDiagnostics" {
-                    continue;
-                }
-                if this.update(cx, |this, cx| this.show_diagnostics(&params, cx)).is_err() {
+                let heard = this.update(cx, |this, cx| match method.as_str() {
+                    "textDocument/publishDiagnostics" => this.show_diagnostics(&params, cx),
+                    "qb64rust/program" => this.program_found(&params, cx),
+                    _ => {}
+                });
+                if heard.is_err() {
                     break;
                 }
             }
         }));
+        Ok(())
     }
 
-    /// Puts the server's diagnostics of the open document under the code and in the status line.
-    fn show_diagnostics(&mut self, params: &Value, cx: &mut Context<Self>) {
-        let Some(document) = &self.document else { return };
-        if params.get("uri").and_then(Value::as_str) != Some(document.uri().as_str()) {
-            return;
+    /// Says something in the status line.
+    fn say(&mut self, status: Status, cx: &mut Context<Self>) {
+        self.status = status;
+        cx.notify();
+    }
+
+    /// What the status line says about the file in front when nothing else is to be said: its first error, or "OK".
+    fn live_status(&self) -> Status {
+        match &self.tab().errors {
+            Some(errors) => errors.first().cloned().map_or(Status::Ok, Status::Error),
+            None if self.client.is_none() && self.setup.compiler.is_none() => no_compiler(),
+            None => Status::Ready,
         }
+    }
+
+    /// The server's answer to which program a file belongs to: the main file that includes it, or none.
+    fn program_found(&mut self, params: &Value, cx: &mut Context<Self>) {
+        let Some(ix) = self.tab_of_uri(params) else { return };
+        self.tabs[ix].program = params.get("program").and_then(Value::as_str).and_then(path_of);
+        self.encoding_may_have_changed(self.tabs[ix].id, cx);
+        cx.notify();
+    }
+
+    /// The index of the tab that a notification of the server is about.
+    fn tab_of_uri(&self, params: &Value) -> Option<usize> {
+        self.tab_of(&path_of(params.get("uri")?.as_str()?)?)
+    }
+
+    /// Puts the server's diagnostics of a file under its code, and in the status line when it is in front.
+    fn show_diagnostics(&mut self, params: &Value, cx: &mut Context<Self>) {
+        let Some(ix) = self.tab_of_uri(params) else { return };
         let found: Vec<lsp_types::Diagnostic> = params
             .get("diagnostics")
             .cloned()
             .and_then(|d| serde_json::from_value(d).ok())
             .unwrap_or_default();
-        self.live_errors = found
+        let errors = found
             .iter()
             .filter(|d| d.severity == Some(lsp_types::DiagnosticSeverity::ERROR))
             .map(|d| format!("Line {}: {}", d.range.start.line + 1, d.message))
             .collect();
-        self.editor.update(cx, |state, cx| {
+        let tab = &mut self.tabs[ix];
+        tab.errors = Some(errors);
+        tab.editor.update(cx, |state, cx| {
             if let Some(set) = state.diagnostics_mut() {
                 set.clear();
                 set.extend(found.into_iter().map(Diagnostic::from));
             }
             cx.notify();
         });
-        if matches!(
-            self.status,
-            Status::Ready | Status::Ok | Status::Ended(_) | Status::Error(_)
-        ) {
-            self.status = match self.live_errors.first() {
-                Some(first) => Status::Error(first.clone()),
-                None => Status::Ok,
-            };
+        if ix == self.front
+            && matches!(
+                self.status,
+                Status::Ready | Status::Ok | Status::Ended(_) | Status::Error(_)
+            )
+        {
+            self.status = self.live_status();
         }
         cx.notify();
     }
 
-    /// Writes the editor's text to the program's file.
-    fn write_file(&mut self, cx: &mut Context<Self>) -> bool {
-        let text = self.editor.read(cx).value();
-        let path = self.path.clone();
-        if !self.write_text_to(&path, &text, cx) {
-            return false;
+    /// The program that Run builds: the one the file in front belongs to, or the file itself. The error is why there
+    /// is none (design D2).
+    fn program_to_run(&self) -> Result<PathBuf, String> {
+        let tab = self.tab();
+        if let Some(program) = &tab.program {
+            return Ok(program.clone());
         }
-        if let Some(document) = &self.document {
-            document.sync(&text);
-            document.saved();
+        let is_program = tab.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bas"));
+        if is_program || !tab.named {
+            return Ok(tab.path.clone());
         }
-        true
+        Err(format!(
+            "No program is known to include {}, so there is nothing to run",
+            tab.name()
+        ))
     }
 
-    /// Writes `text` to `path`, or says in the status line why it could not.
-    fn write_text_to(&mut self, path: &Path, text: &str, cx: &mut Context<Self>) -> bool {
-        match std::fs::write(path, text.as_bytes()) {
-            Ok(()) => true,
-            Err(error) => {
-                self.status = Status::Problem(format!("{} could not be saved: {error}", path.display()));
-                cx.notify();
-                false
-            }
-        }
+    /// The name of the program that Run builds, when it is not the file in front.
+    fn other_program(&self) -> Option<String> {
+        let program = self.program_to_run().ok()?;
+        (!same_path(&program, &self.tab().path)).then(|| name_of(&program))
     }
 
-    /// F5: save the program, build it and start it. A program never saved is built from its temporary file.
-    fn run_program(&mut self, _: &RunProgram, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.status == Status::Building || !self.write_file(cx) {
+    /// F5: saves the changed files of the program that the file in front belongs to, builds it and starts it. A
+    /// program never saved is built from its temporary file.
+    fn run_program(&mut self, _: &RunProgram, window: &mut Window, cx: &mut Context<Self>) {
+        if self.building {
             return;
         }
+        let source = match self.program_to_run() {
+            Ok(source) => source,
+            Err(why) => {
+                self.say(Status::Problem(why), cx);
+                return;
+            }
+        };
+        let of_program = |tab: &Tab| {
+            let program = tab.program.as_deref().unwrap_or(&tab.path);
+            same_path(&tab.path, &source) || same_path(program, &source)
+        };
+        let to_save: Vec<u64> = self
+            .tabs
+            .iter()
+            .filter(|tab| of_program(tab) && (tab.changed() || !tab.named))
+            .map(|tab| tab.id)
+            .collect();
+        if !to_save.into_iter().all(|id| self.write(id, window, cx)) {
+            return;
+        }
+        self.built = Some(source.clone());
         let Some(compiler) = self.setup.compiler.clone() else {
             // The key still runs while the menu item and the button wait; say why nothing builds.
             self.status = no_compiler();
             cx.notify();
             return;
         };
+        self.building = true;
         self.status = Status::Building;
         self.messages.clear();
         cx.notify();
-        let source = self.path.clone();
         let toolchain = self.setup.toolchain.clone();
         let build = cx.background_spawn(async move { compiler::build(&compiler, toolchain.as_deref(), &source) });
         self._tasks.push(cx.spawn(async move |this, cx| {
@@ -305,6 +471,7 @@ impl Ide {
 
     /// Shows a build's result, and starts the program when it built.
     pub(crate) fn finish_build(&mut self, built: compiler::Built, cx: &mut Context<Self>) {
+        self.building = false;
         self.messages = built.messages;
         self.build_output = Some(built.output.into());
         if !self.messages.is_empty() {
@@ -314,7 +481,7 @@ impl Ide {
             &built.executable,
             self.messages.iter().find(|m| m.severity == Severity::Error),
         ) {
-            (_, Some(error)) => Status::Error(status_label(error, &self.path)),
+            (_, Some(error)) => Status::Error(status_label(error, self.is_in_front(error))),
             (Some(exe), None) => match compiler::run(exe) {
                 Ok(child) => {
                     let name = exe
@@ -351,117 +518,16 @@ impl Ide {
         }));
     }
 
-    /// Ctrl+S: save, asking for a place the first time.
-    fn save_program(&mut self, _: &SaveProgram, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.named {
-            self.write_file(cx);
-            return;
-        }
-        self.save_to_chosen_path(cx);
-    }
-
-    /// File, Save As: ask where, always, starting in the program's folder or, for a program never saved, in
-    /// Documents. The old file is left as it was.
-    fn save_program_as(&mut self, _: &SaveProgramAs, _window: &mut Window, cx: &mut Context<Self>) {
-        self.save_to_chosen_path(cx);
-    }
-
-    /// Asks where to save the program, then writes it there and makes that file the program.
-    fn save_to_chosen_path(&mut self, cx: &mut Context<Self>) {
-        let (folder, name) = match (self.named, self.path.parent(), self.path.file_name()) {
-            (true, Some(folder), Some(name)) => (folder.to_path_buf(), name.to_string_lossy().into_owned()),
-            _ => (self.setup.documents.clone(), "program.bas".to_string()),
-        };
-        let chosen = self.setup.dialogs.save_path(&folder, &name, cx);
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let path = match chosen.await {
-                Ok(Some(path)) => path,
-                Ok(None) => return,
-                Err(error) => {
-                    let _ = this.update(cx, |this, cx| this.dialog_failed(&error, cx));
-                    return;
-                }
-            };
-            let _ = this.update(cx, |this, cx| {
-                // The new file becomes the program only once it is written; a failed write leaves the program
-                // where it was.
-                let text = this.editor.read(cx).value();
-                if !this.write_text_to(&path, &text, cx) {
-                    return;
-                }
-                this.path = path;
-                this.named = true;
-                if let Some(document) = &this.document {
-                    document.open(file_uri(&this.path), &text);
-                    document.saved();
-                }
-                cx.notify();
-            });
-        }));
-    }
-
-    /// Ctrl+O: open a program.
-    fn open_program(&mut self, _: &OpenProgram, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = self.setup.dialogs.open_path(cx);
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let path = match chosen.await {
-                Ok(Some(path)) => path,
-                Ok(None) => return,
-                Err(error) => {
-                    let _ = this.update(cx, |this, cx| this.dialog_failed(&error, cx));
-                    return;
-                }
-            };
-            let _ = this.update_in(cx, |this, window, cx| this.load(path, window, cx));
-        }));
-    }
-
     /// Says in the status line that a file dialog failed.
     fn dialog_failed(&mut self, error: &str, cx: &mut Context<Self>) {
         self.status = Status::Problem(format!("The file dialog failed: {error}"));
         cx.notify();
     }
 
-    /// Shows the program in `path` in the editor.
-    fn load(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        // A file in code page 437 is not UTF-8; its bytes above 127 are shown as replacement characters here.
-        let text = match std::fs::read(&path) {
-            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-            Err(error) => {
-                self.status = Status::Problem(format!("{} could not be read: {error}", path.display()));
-                cx.notify();
-                return;
-            }
-        };
-        self.path = path;
-        self.named = true;
-        self.set_text(&text, window, cx);
-    }
-
-    /// Ctrl+N: a new, empty program.
-    fn new_program(&mut self, _: &NewProgram, window: &mut Window, cx: &mut Context<Self>) {
-        self.path = self.setup.untitled_path();
-        self.named = false;
-        let _ = std::fs::write(&self.path, "");
-        self.set_text("", window, cx);
-    }
-
-    /// Replaces the editor's text and tells the server about the new document.
-    fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let text_owned = text.to_string();
-        self.editor
-            .update(cx, |state, cx| state.set_value(text_owned, window, cx));
-        if let Some(document) = &self.document {
-            document.open(file_uri(&self.path), text);
-        }
-        self.messages.clear();
-        self.status = Status::Ready;
-        cx.notify();
-    }
-
     /// F1: the reference page of the word under the cursor, beside the code.
     fn show_help(&mut self, _: &ShowHelp, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(document) = self.document.clone() else {
+        self.open_right(RightTab::Help, cx);
+        let Some(document) = self.tab().document.clone() else {
             // The server names the page of a word; without it, say why there is no page rather than nothing.
             let why = match &self.setup.compiler {
                 None => format!(
@@ -478,7 +544,7 @@ impl Ide {
             return;
         };
         let (text, offset) = {
-            let state = self.editor.read(cx);
+            let state = self.tab().editor.read(cx);
             (state.text().clone(), state.cursor())
         };
         let word = text.word_at(offset);
@@ -506,8 +572,10 @@ impl Ide {
     /// File, Exit: close the IDE, as the window's close button does. The language server stops when its client
     /// is dropped (`LspClient`'s `Drop`).
     fn exit(&mut self, _: &Exit, window: &mut Window, cx: &mut Context<Self>) {
-        window.remove_window();
-        cx.quit();
+        if self.may_close(cx) {
+            window.remove_window();
+            cx.quit();
+        }
     }
 
     /// Help, About: the IDE's version and the compiler it uses, beside the code.
@@ -523,27 +591,53 @@ impl Ide {
             title: "About".into(),
             text: format!("# QB64Rust IDE\n\nVersion {}.\n\n{compiler}", env!("CARGO_PKG_VERSION")).into(),
         });
+        self.open_right(RightTab::Help, cx);
         cx.notify();
     }
 
-    /// Whether a panel is open. The right panel is open while it has a page to show.
+    /// Whether a panel is open.
     pub fn is_open(&self, panel: Panel) -> bool {
         match panel {
             Panel::Left => self.left_open,
-            Panel::Right => self.help.is_some(),
+            Panel::Right => self.right_open,
             Panel::Bottom => self.bottom_open,
         }
     }
 
     /// Closes a panel, and gives the keys back to the code, its cursor where it was. Nothing else changes.
     fn close_panel(&mut self, panel: Panel, window: &mut Window, cx: &mut Context<Self>) {
+        self.note_panel_sizes(cx);
         match panel {
             Panel::Left => self.left_open = false,
-            Panel::Right => self.help = None,
+            Panel::Right => self.right_open = false,
             Panel::Bottom => self.bottom_open = false,
         }
-        let focus = self.editor.focus_handle(cx);
+        let focus = self.tab().editor.focus_handle(cx);
         focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Notes the sizes of the open panels, which are those they open with again.
+    fn note_panel_sizes(&mut self, cx: &App) {
+        let panels = [
+            (Panel::Left, &self.columns, 0),
+            (Panel::Right, &self.columns, 2),
+            (Panel::Bottom, &self.rows, 1),
+        ];
+        for (slot, (panel, group, ix)) in panels.into_iter().enumerate() {
+            let size = group.read(cx).sizes().get(ix).map(|size| f32::from(*size));
+            // A panel that has not been given its first size yet has the library's.
+            if self.sized[slot] && self.is_open(panel) && size.is_some_and(|size| size > 0.) {
+                self.panel_sizes[slot] = size;
+            }
+        }
+    }
+
+    /// Opens the right panel on `tab`.
+    fn open_right(&mut self, tab: RightTab, cx: &mut Context<Self>) {
+        self.right_open = true;
+        self.right_tab = tab;
+        self.show_versions(cx);
         cx.notify();
     }
 
@@ -571,40 +665,182 @@ impl Ide {
         (self.columns.clone(), self.rows.clone())
     }
 
-    /// Moves the cursor to a message's line.
-    fn go_to(&mut self, message: &Message, window: &mut Window, cx: &mut Context<Self>) {
-        // A line of another file, such as a C++ header, is not a line of the program in the editor.
-        if !about_program(message, &self.path) {
-            return;
+    /// The file a message is about: a name is read from the folder of the program built, and a message that names no
+    /// file is about that program.
+    fn file_of(&self, message: &Message) -> PathBuf {
+        let program = self.built.as_deref().unwrap_or(&self.tab().path);
+        if message.file.is_empty() {
+            return program.to_path_buf();
         }
-        let position = Position::new(message.line.saturating_sub(1), message.column.saturating_sub(1));
-        self.editor.update(cx, |state, cx| {
-            state.set_cursor_position(position, window, cx);
-            state.focus(window, cx);
+        program
+            .parent()
+            .map_or_else(|| PathBuf::from(&message.file), |folder| folder.join(&message.file))
+    }
+
+    /// Whether a message is about the file in front.
+    fn is_in_front(&self, message: &Message) -> bool {
+        same_path(&self.file_of(message), &self.tab().path)
+    }
+
+    /// Goes to a message's line, in the file it is about. When that is not found, the cursor stays.
+    fn go_to(&mut self, message: &Message, window: &mut Window, cx: &mut Context<Self>) {
+        let at = (message.line.saturating_sub(1), message.column.saturating_sub(1));
+        self.go_to_file(self.file_of(message), Some(at), window, cx);
+    }
+
+    /// Alt+Left: goes to the place before the last jump.
+    fn go_back(&mut self, _: &GoBack, window: &mut Window, cx: &mut Context<Self>) {
+        let here = self.here(cx);
+        let place = self.places.back(here);
+        self.go_to_place(place, window, cx);
+    }
+
+    /// Alt+Right: goes to the place that Go Back left.
+    fn go_forward(&mut self, _: &GoForward, window: &mut Window, cx: &mut Context<Self>) {
+        let here = self.here(cx);
+        let place = self.places.forward(here);
+        self.go_to_place(place, window, cx);
+    }
+
+    /// Goes to a remembered place, which is no jump of its own.
+    fn go_to_place(&mut self, place: Option<Place>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(place) = place {
+            let jump = Jump {
+                at: Some((place.line, place.column)),
+                from: None,
+            };
+            self.open_file(place.path, jump, window, cx);
+        }
+    }
+
+    /// Gives the keys to `handle`, also when the command came from the menu bar.
+    fn give_keys(&mut self, handle: FocusHandle, window: &mut Window, cx: &mut Context<Self>) {
+        handle.focus(window, cx);
+        self.keys_to = Some(handle);
+    }
+
+    /// Ctrl+G: asks for a line above the code.
+    fn ask_line(&mut self, _: &GoToLine, window: &mut Window, cx: &mut Context<Self>) {
+        let lines = self.tab().editor.read(cx).text().lines_len();
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(format!("Line, 1 to {lines}")));
+        self.give_keys(input.focus_handle(cx), window, cx);
+        let enter = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| match event {
+            InputEvent::PressEnter { .. } => this.go_to_typed_line(window, cx),
+            InputEvent::Change => {
+                if let Some(question) = &mut this.go_to_line {
+                    question.wrong = false;
+                    cx.notify();
+                }
+            }
+            _ => {}
         });
+        self.go_to_line = Some(LineQuestion {
+            input,
+            wrong: false,
+            _enter: enter,
+        });
+        cx.notify();
     }
 
-    /// The editor, for the window's tests.
+    /// Enter in the question for a line: goes to it, to the last line for a number past the end. What is no number
+    /// keeps the question open.
+    fn go_to_typed_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(question) = &mut self.go_to_line else { return };
+        let typed = question.input.read(cx).value();
+        let digits = !typed.trim().is_empty() && typed.trim().bytes().all(|b| b.is_ascii_digit());
+        // A number too large for the type is past the end of any program.
+        let line = digits.then(|| typed.trim().parse::<u32>().unwrap_or(u32::MAX));
+        let Some(line) = line.filter(|line| *line > 0) else {
+            question.wrong = true;
+            cx.notify();
+            return;
+        };
+        self.go_to_line = None;
+        let from = self.here(cx);
+        self.put_cursor((line - 1, 0), window, cx);
+        let to = self.here(cx);
+        self.places.jump(from, to);
+        cx.notify();
+    }
+
+    /// Esc in the question for a line: closes it; the cursor is where it was.
+    fn close_line_question(&mut self, _: &CloseGoToLine, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to_line = None;
+        self.tab().editor.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    /// Makes the menus again when what they depend on changed.
+    fn refresh_menus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = MenuState {
+            can_run: self.setup.compiler.is_some(),
+            recent: self.recent_files.clone(),
+            can_reopen: !self.closed.is_empty(),
+            can_read_again: self.can_read_again(),
+            encoding: self.tab().format.encoding,
+        };
+        if state != self.menus {
+            crate::menus::set_menus(&state, cx);
+            self.menus = state;
+            let menu_bar = self.menu_bar.clone();
+            window.defer(cx, move |_, cx| menu_bar.update(cx, |bar, cx| bar.reload(cx)));
+        }
+    }
+
+    /// The editor in front, for the window's tests.
     #[cfg(test)]
-    pub(crate) fn editor(&self) -> &Entity<EditorState> {
-        &self.editor
+    pub(crate) fn editor(&self) -> &Entity<gpui_kit::component::input::EditorState> {
+        &self.tab().editor
     }
 
-    /// The program's file, for the window's tests.
+    /// The file in front, for the window's tests.
     #[cfg(test)]
     pub(crate) fn path(&self) -> &Path {
-        &self.path
+        &self.tab().path
+    }
+
+    /// Gives the window a compiler, for its tests.
+    #[cfg(test)]
+    pub(crate) fn set_compiler(&mut self, compiler: PathBuf) {
+        self.setup.compiler = Some(compiler);
+    }
+
+    /// The program of the last build, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn built(&self) -> Option<&Path> {
+        self.built.as_deref()
+    }
+
+    /// The index of the tab in front, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn front_index(&self) -> usize {
+        self.front
+    }
+
+    /// The lines of the difference that the History tab shows, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn difference(&self, cx: &App) -> String {
+        let shown = self.versions.as_ref().and_then(|versions| versions.difference.as_ref());
+        let files = shown.map_or(&[][..], |state| state.read(cx).files());
+        let lines = files.iter().flat_map(|file| file.source_lines());
+        lines.map(|(_, line)| line.to_string()).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The text of each open file with whether it is changed, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn open_files(&self) -> Vec<(String, String, bool)> {
+        let file = |tab: &Tab| (tab.name(), tab.seen.to_string(), tab.changed());
+        self.tabs.iter().map(file).collect()
     }
 
     /// The program's name for the title and the toolbar.
     fn program_name(&self) -> String {
-        if self.named {
-            self.path
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
-        } else {
-            "Untitled".into()
-        }
+        self.tab().name()
+    }
+
+    /// The encoding of the file in front, for the status line.
+    fn encoding(&self) -> Encoding {
+        self.tab().format.encoding
     }
 }
 
@@ -626,19 +862,10 @@ fn short_name(file: &str) -> &str {
     file.rsplit(['/', '\\']).next().unwrap_or(file)
 }
 
-/// Whether a message is about the program itself, whose file is `program`, rather than about another file, such
-/// as a C++ header of a `DECLARE LIBRARY`. A message that names no file is about the program.
-fn about_program(message: &Message, program: &Path) -> bool {
-    message.file.is_empty()
-        || program
-            .file_name()
-            .is_some_and(|name| name.eq_ignore_ascii_case(short_name(&message.file)))
-}
-
-/// A message's first line with its place: "line 4: …" in the program, "bad.h, line 1: …" in another file.
-fn message_label(message: &Message, program: &Path) -> String {
+/// A message's first line with its place: "line 4: …" in the file in front, "bad.h, line 1: …" in another one.
+fn message_label(message: &Message, in_front: bool) -> String {
     let first = message.text.lines().next().unwrap_or("");
-    if about_program(message, program) {
+    if in_front {
         format!("line {}: {first}", message.line)
     } else {
         format!("{}, line {}: {first}", short_name(&message.file), message.line)
@@ -646,11 +873,11 @@ fn message_label(message: &Message, program: &Path) -> String {
 }
 
 /// [`message_label`] for the status line, where it starts a sentence: "Line 4: …".
-fn status_label(message: &Message, program: &Path) -> String {
-    let label = message_label(message, program);
+fn status_label(message: &Message, in_front: bool) -> String {
+    let label = message_label(message, in_front);
     match label.strip_prefix("line ") {
-        Some(rest) => format!("Line {rest}"),
-        None => label,
+        Some(rest) if in_front => format!("Line {rest}"),
+        _ => label,
     }
 }
 
@@ -667,7 +894,6 @@ mod tests {
     // Named, not `super::*`: that would bring in gpui's own `test` macro in place of Rust's.
     use super::{read_page, short_name, status_label};
     use crate::compiler::{Message, Severity};
-    use std::path::Path;
 
     #[test]
     fn a_page_is_read_without_its_source_comments() {
@@ -679,27 +905,19 @@ mod tests {
         assert_eq!(page.as_deref(), Some("# PRINT\nWrites text."));
     }
 
-    /// A message of the program gives its line alone; one of a C++ header names the header, so that its line is
-    /// not taken for a line of the program.
+    /// A message of the file in front gives its line alone; one of another file, such as a C++ header, names it, so
+    /// that its line is not taken for a line of the code shown.
     #[test]
     fn a_message_of_another_file_names_it() {
-        let message = |file: &str, line| Message {
-            file: file.into(),
-            line,
+        let message = Message {
+            file: "C:/libs/bad.h".into(),
+            line: 4,
             column: 1,
             severity: Severity::Error,
             text: "expected expression\nmore".into(),
         };
-        let program = Path::new("C:\\temp\\untitled1.bas");
-        assert_eq!(
-            status_label(&message("untitled1.bas", 4), program),
-            "Line 4: expected expression"
-        );
-        assert_eq!(status_label(&message("", 1), program), "Line 1: expected expression");
-        assert_eq!(
-            status_label(&message("C:/libs/bad.h", 1), program),
-            "bad.h, line 1: expected expression"
-        );
+        assert_eq!(status_label(&message, true), "Line 4: expected expression");
+        assert_eq!(status_label(&message, false), "bad.h, line 4: expected expression");
     }
 
     #[test]

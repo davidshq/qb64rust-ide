@@ -1,0 +1,525 @@
+//! The open files: a tab for each, with its own text, cursor and undo, and how they are opened, brought to the front
+//! and closed (design D1 of `files-and-session`). Reading and writing them is in `saving.rs`.
+
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use gpui_kit::component::input::{EditorState, InputEvent, Position, RopeExt, TabSize};
+use gpui_kit::*;
+
+use super::{FIRST_PROGRAM, Ide, Status};
+use crate::files::{Declared, Format, OnDisk, Stamp, choose_encoding, decode, hash, name_of, same_path};
+use crate::lsp_client::{file_uri, path_of};
+use crate::menus::{CloseTab, NewProgram, NextTab, OpenProgram, OpenRecent, PreviousTab, ReopenTab};
+use crate::places::Place;
+use crate::providers::{Document, LocalColors, ServerProviders};
+use crate::session::{CLOSED, Closed};
+use crate::setup::CloseAnswer;
+
+/// A change of the text that changed the file's format too, so that Undo and Redo change both together.
+pub struct FormatStep {
+    /// The text and the format before it.
+    pub before: (SharedString, Format),
+    /// The text and the format after it.
+    pub after: (SharedString, Format),
+}
+
+/// Where a jump goes in its file, and the place it left, which Go Back returns to.
+#[derive(Default)]
+pub struct Jump {
+    /// The line and the column, from 0; `None` leaves the cursor where it is.
+    pub at: Option<(u32, u32)>,
+    /// The place left; `None` for a move that Go Back does not know, such as its own.
+    pub from: Option<Place>,
+}
+
+/// An open file.
+pub struct Tab {
+    /// Its number, which stays while tabs come and go.
+    pub id: u64,
+    /// Its text, cursor, scroll position and undo.
+    pub editor: Entity<EditorState>,
+    /// The file as the language server knows it.
+    pub document: Option<Rc<Document>>,
+    /// The file. A program never saved lives in a file of its own in the temporary folder, so that the compiler and
+    /// the server have a file to read.
+    pub path: PathBuf,
+    /// Whether `path` is a place the user chose.
+    pub named: bool,
+    /// How the text is written.
+    pub format: Format,
+    /// What QB64Rust says about the file's encoding, when it was asked.
+    pub declared: Option<Declared>,
+    /// The text and the format of the file as last read or written.
+    pub saved: (SharedString, Format),
+    /// The text as last seen, so that a change made by the IDE itself is not taken for the user's.
+    pub seen: SharedString,
+    /// The hash of the file's bytes as last read or written.
+    pub disk: String,
+    /// The file's stamp then.
+    pub stamp: Option<Stamp>,
+    /// Whether the file is no longer on disk.
+    pub missing: bool,
+    /// The bytes another program wrote while there are unsaved changes, until the user chooses.
+    pub conflict: Option<Vec<u8>>,
+    /// Whether it was made in the IDE and nothing chose its encoding yet, so it is UTF-8.
+    pub fresh: bool,
+    /// Whether the IDE made it by itself, at the start or when the last tab closed. An unchanged one gives way to the
+    /// first file opened.
+    pub started: bool,
+    /// Whether the line that declares UTF-8 was added. It is added once.
+    pub declared_line: bool,
+    /// The server's errors as you type, as lines for the status line; `None` before its first answer.
+    pub errors: Option<Vec<String>>,
+    /// The program that includes the file, as the server found it.
+    pub program: Option<PathBuf>,
+    /// The changes of the format that Undo can meet.
+    pub steps: Vec<FormatStep>,
+    /// The name of its unsaved text in the session.
+    pub unsaved: Option<String>,
+    /// Where it was scrolled to when the session was kept, until it is shown.
+    pub scroll: Option<f64>,
+    _changes: Subscription,
+}
+
+impl Tab {
+    /// Whether it holds what no file holds. A program never saved does unless it is empty or as the IDE started it.
+    pub fn changed(&self) -> bool {
+        if self.named {
+            self.missing || self.seen != self.saved.0 || self.format != self.saved.1
+        } else {
+            !self.seen.is_empty() && !(self.started && self.seen == FIRST_PROGRAM)
+        }
+    }
+
+    /// Its name for the title, the toolbar and messages.
+    pub fn name(&self) -> String {
+        if self.named {
+            name_of(&self.path)
+        } else {
+            "Untitled".into()
+        }
+    }
+}
+
+impl Ide {
+    /// The tab in front.
+    pub(super) fn tab(&self) -> &Tab {
+        &self.tabs[self.front]
+    }
+
+    /// The index of the tab with this number, `None` when it was closed meanwhile.
+    pub(super) fn index_of(&self, id: u64) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.id == id)
+    }
+
+    /// The index of the tab that shows the file `path`.
+    pub(super) fn tab_of(&self, path: &Path) -> Option<usize> {
+        self.tabs.iter().position(|tab| same_path(&tab.path, path))
+    }
+
+    /// The titles of the tabs: each file's name, with its folder when two have one name.
+    pub(super) fn tab_titles(&self) -> Vec<String> {
+        let names: Vec<String> = self.tabs.iter().map(Tab::name).collect();
+        let title = |(ix, name): (usize, &String)| {
+            let twice = names.iter().filter(|other| other.eq_ignore_ascii_case(name)).count() > 1;
+            match self.tabs[ix].path.parent().and_then(Path::file_name) {
+                Some(folder) if twice && self.tabs[ix].named => format!("{name} ({})", folder.to_string_lossy()),
+                _ => name.clone(),
+            }
+        };
+        names.iter().enumerate().map(title).collect()
+    }
+
+    /// A tab that shows `text` as the file `path`, open on the server. It counts as saved with that text.
+    pub(super) fn make_tab(
+        &mut self,
+        path: PathBuf,
+        named: bool,
+        text: &str,
+        format: Format,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Tab {
+        let id = self.next_tab;
+        self.next_tab += 1;
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(crate::highlight::LANGUAGE)
+                .line_number(true)
+                .folding(true)
+                .tab_size(TabSize {
+                    tab_size: 4,
+                    hard_tabs: false,
+                })
+                .soft_wrap(false)
+                .default_value(text.to_string())
+        });
+        let changes = cx.subscribe_in(&editor, window, move |this, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.text_changed(id, window, cx);
+            }
+        });
+        let document = self.client.clone().map(Document::new);
+        if let Some(document) = &document {
+            document.open(file_uri(&path), format.encoding, text);
+            self.connect(&editor, document, cx);
+        }
+        let seen = editor.read(cx).value();
+        Tab {
+            id,
+            editor,
+            document,
+            path,
+            named,
+            format,
+            declared: None,
+            saved: (seen.clone(), format),
+            seen,
+            disk: String::new(),
+            stamp: None,
+            missing: false,
+            conflict: None,
+            fresh: false,
+            started: false,
+            declared_line: false,
+            errors: None,
+            program: None,
+            steps: Vec::new(),
+            unsaved: None,
+            scroll: None,
+            _changes: changes,
+        }
+    }
+
+    /// Gives an editor its completion, hover and definitions from the server. A definition is opened by the window,
+    /// since it may be in another file.
+    fn connect(&self, editor: &Entity<EditorState>, document: &Rc<Document>, cx: &mut Context<Self>) {
+        let ide = cx.weak_entity();
+        editor.update(cx, |state, cx| {
+            let providers = Rc::new(ServerProviders(document.clone()));
+            let lsp = state.lsp_mut();
+            lsp.completion_provider = Some(providers.clone());
+            lsp.hover_provider = Some(providers.clone());
+            lsp.definition_provider = Some(providers);
+            lsp.semantic_tokens_provider = Some(Rc::new(LocalColors));
+            lsp.show_document = Some(Rc::new(move |params, window, cx| {
+                let Some(path) = path_of(params.uri.as_str()) else {
+                    return false;
+                };
+                let at = params.selection.map_or((0, 0), |s| (s.start.line, s.start.character));
+                let ide = ide.clone();
+                // The editor is being updated here, and going to the place updates it again.
+                window.defer(cx, move |window, cx| {
+                    let _ = ide.update(cx, |ide, cx| ide.go_to_file(path, Some(at), window, cx));
+                });
+                true
+            }));
+            cx.notify();
+        });
+    }
+
+    /// A new program with `text`, in a file of its own in the temporary folder. It is UTF-8 (design D8a).
+    pub(super) fn new_tab(&mut self, text: &str, started: bool, window: &mut Window, cx: &mut Context<Self>) -> Tab {
+        let path = self.setup.untitled_path();
+        // The file keeps the name for this program; Run writes the text to it.
+        let _ = std::fs::write(&path, text);
+        let format = Format {
+            encoding: crate::files::Encoding::Utf8,
+            ..Format::default()
+        };
+        let tab = self.make_tab(path, false, text, format, window, cx);
+        Tab {
+            fresh: true,
+            started,
+            ..tab
+        }
+    }
+
+    /// A tab that shows the file `path`, as it was read.
+    pub(super) fn file_tab(
+        &mut self,
+        path: PathBuf,
+        file: &OnDisk,
+        declared: Option<Declared>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Tab {
+        let (text, format) = decode(&file.bytes, choose_encoding(&file.bytes, declared));
+        let tab = self.make_tab(path, true, &text, format, window, cx);
+        Tab {
+            declared,
+            disk: hash(&file.bytes),
+            stamp: file.stamp,
+            ..tab
+        }
+    }
+
+    /// Where the cursor is.
+    pub(super) fn here(&self, cx: &App) -> Place {
+        let tab = self.tab();
+        let position = tab.editor.read(cx).cursor_position();
+        Place {
+            path: tab.path.clone(),
+            line: position.line,
+            column: position.character,
+        }
+    }
+
+    /// Brings a tab to the front, gives it the keys, and makes the status line about it.
+    pub(super) fn bring_to_front(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.front = ix;
+        self.go_to_line = None;
+        self.tab_scroll.scroll_to_item(ix);
+        if let Some(scroll) = self.tabs[ix].scroll.take() {
+            let editor = self.tabs[ix].editor.clone();
+            editor.update(cx, |state, cx| state.set_scroll_y_f64(scroll, cx));
+        }
+        self.give_keys(self.tab().editor.focus_handle(cx), window, cx);
+        if !matches!(self.status, Status::Building | Status::Running(_)) {
+            self.status = self.live_status();
+        }
+        self.show_versions(cx);
+        self.keep_soon(cx);
+        cx.notify();
+    }
+
+    /// Puts the cursor of the tab in front at a line and a column, both from 0.
+    pub(super) fn put_cursor(&mut self, (line, column): (u32, u32), window: &mut Window, cx: &mut Context<Self>) {
+        self.tab().editor.clone().update(cx, |state, cx| {
+            let last = u32::try_from(state.text().lines_len().saturating_sub(1)).unwrap_or(u32::MAX);
+            state.set_cursor_position(Position::new(line.min(last), column), window, cx);
+        });
+    }
+
+    /// Goes to a file, at a line and a column when they are given, and remembers the place left for Go Back.
+    pub(super) fn go_to_file(
+        &mut self,
+        path: PathBuf,
+        at: Option<(u32, u32)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let from = Some(self.here(cx));
+        self.open_file(path, Jump { at, from }, window, cx);
+    }
+
+    /// Shows the file `path`: its tab when it is open, else a new one. A file that cannot be read changes nothing but
+    /// the status line.
+    pub(super) fn open_file(&mut self, path: PathBuf, jump: Jump, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ix) = self.tab_of(&path) {
+            self.arrive(ix, jump, window, cx);
+            return;
+        }
+        let file = match OnDisk::read(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                self.forget(&path);
+                self.say(Status::Problem(format!("{} was not found", path.display())), cx);
+                return;
+            }
+            Err(error) => {
+                self.say(
+                    Status::Problem(format!("{} could not be read: {error}", path.display())),
+                    cx,
+                );
+                return;
+            }
+        };
+        let Some(declared) = self.ask_declared(&path, cx) else {
+            self.show_file(path, &file, None, jump, window, cx);
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let declared = declared.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.show_file(path, &file, declared, jump, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Shows a file that was read, unless it was opened again while the server was asked.
+    fn show_file(
+        &mut self,
+        path: PathBuf,
+        file: &OnDisk,
+        declared: Option<Declared>,
+        jump: Jump,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.remember_recent(&path);
+        let ix = match self.tab_of(&path) {
+            Some(ix) => ix,
+            None => {
+                let tab = self.file_tab(path, file, declared, window, cx);
+                self.add_tab(tab)
+            }
+        };
+        self.arrive(ix, jump, window, cx);
+    }
+
+    /// Adds a tab at the end, or in the place of the program the IDE started with when that was never changed.
+    /// Gives its index.
+    pub(super) fn add_tab(&mut self, tab: Tab) -> usize {
+        let unused = |tab: &Tab| tab.started && !tab.named && !tab.changed();
+        match self.tabs.iter().position(unused) {
+            Some(ix) => {
+                let old = std::mem::replace(&mut self.tabs[ix], tab);
+                self.places.gone(&old.path);
+                if let Some(document) = old.document {
+                    document.close();
+                }
+                ix
+            }
+            None => {
+                self.tabs.push(tab);
+                self.tabs.len() - 1
+            }
+        }
+    }
+
+    /// Ends a jump: the tab comes to the front, the cursor goes to its place, and both places are remembered.
+    fn arrive(&mut self, ix: usize, jump: Jump, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_to_front(ix, window, cx);
+        if let Some(at) = jump.at {
+            self.put_cursor(at, window, cx);
+        }
+        // The program jumped from may be the untouched first one, whose place this tab has taken.
+        if let Some(from) = jump.from.filter(|from| self.tab_of(&from.path).is_some()) {
+            let to = self.here(cx);
+            self.places.jump(from, to);
+        }
+    }
+
+    /// Goes to another tab, as a click on it does.
+    pub(super) fn go_to_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix != self.front && ix < self.tabs.len() {
+            let from = Some(self.here(cx));
+            self.arrive(ix, Jump { at: None, from }, window, cx);
+        }
+    }
+
+    /// Ctrl+Tab: the next tab, the first after the last.
+    pub(super) fn next_tab(&mut self, _: &NextTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to_tab((self.front + 1) % self.tabs.len(), window, cx);
+    }
+
+    /// Ctrl+Shift+Tab: the tab before, the last before the first.
+    pub(super) fn previous_tab(&mut self, _: &PreviousTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to_tab((self.front + self.tabs.len() - 1) % self.tabs.len(), window, cx);
+    }
+
+    /// Ctrl+N: a new, empty program in a tab of its own.
+    pub(super) fn new_program(&mut self, _: &NewProgram, window: &mut Window, cx: &mut Context<Self>) {
+        let from = Some(self.here(cx));
+        let tab = self.new_tab("", false, window, cx);
+        let ix = self.add_tab(tab);
+        self.arrive(ix, Jump { at: None, from }, window, cx);
+    }
+
+    /// Ctrl+O: asks for a file and shows it.
+    pub(super) fn open_program(&mut self, _: &OpenProgram, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = self.setup.dialogs.open_path(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let path = match chosen.await {
+                Ok(Some(path)) => path,
+                Ok(None) => return,
+                Err(error) => {
+                    let _ = this.update(cx, |this, cx| this.dialog_failed(&error, cx));
+                    return;
+                }
+            };
+            let _ = this.update_in(cx, |this, window, cx| this.go_to_file(path, None, window, cx));
+        })
+        .detach();
+    }
+
+    /// File, Open Recent.
+    pub(super) fn open_recent(&mut self, recent: &OpenRecent, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to_file(recent.path.clone(), None, window, cx);
+    }
+
+    /// Puts a file first in the recent ones.
+    pub(super) fn remember_recent(&mut self, path: &Path) {
+        self.recent.add(path);
+        self.recent_files = self.recent.list();
+    }
+
+    /// Takes a file that is gone off the recent ones.
+    fn forget(&mut self, path: &Path) {
+        if self.recent_files.iter().any(|recent| same_path(recent, path)) {
+            self.recent.remove(path);
+            self.recent_files = self.recent.list();
+        }
+    }
+
+    /// Ctrl+W: closes the tab in front.
+    pub(super) fn close_front(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_tab(self.tab().id, window, cx);
+    }
+
+    /// Closes a tab, and asks first what to do with its unsaved changes (design D14a).
+    pub(super) fn close_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.index_of(id) else { return };
+        if !self.tabs[ix].changed() {
+            self.remove_tab(id, window, cx);
+            return;
+        }
+        if ix != self.front {
+            self.bring_to_front(ix, window, cx);
+        }
+        let dialogs = self.setup.dialogs.clone();
+        let answer = dialogs.close_tab(&self.tabs[ix].name(), window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let close = match answer.await {
+                CloseAnswer::Save => match this.update_in(cx, |this, window, cx| this.save_tab(id, window, cx)) {
+                    Ok(saved) => saved.await,
+                    Err(_) => false,
+                },
+                CloseAnswer::DontSave => true,
+                CloseAnswer::Cancel => false,
+            };
+            if close {
+                let _ = this.update_in(cx, |this, window, cx| this.remove_tab(id, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Removes a tab. The last one leaves a new, empty program.
+    fn remove_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.index_of(id) else { return };
+        if self.tabs.len() == 1 {
+            let empty = self.new_tab("", true, window, cx);
+            self.tabs.push(empty);
+        }
+        let tab = self.tabs.remove(ix);
+        if tab.named {
+            let position = tab.editor.read(cx).cursor_position();
+            self.closed.retain(|closed| !same_path(&closed.path, &tab.path));
+            self.closed.push(Closed {
+                path: tab.path,
+                line: position.line,
+                column: position.character,
+            });
+            let over = self.closed.len().saturating_sub(CLOSED);
+            self.closed.drain(..over);
+        } else {
+            self.places.gone(&tab.path);
+        }
+        if let Some(document) = tab.document {
+            document.close();
+        }
+        let front = if self.front > ix { self.front - 1 } else { self.front };
+        self.bring_to_front(front.min(self.tabs.len() - 1), window, cx);
+    }
+
+    /// Ctrl+Shift+T: opens the file of the last closed tab again, at its cursor.
+    pub(super) fn reopen_tab(&mut self, _: &ReopenTab, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(closed) = self.closed.pop() {
+            self.go_to_file(closed.path, Some((closed.line, closed.column)), window, cx);
+        }
+    }
+}

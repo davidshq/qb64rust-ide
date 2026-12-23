@@ -1,9 +1,13 @@
 //! The window's commands, their keys and the menus that hold them. Every command is in a menu (study 01 §4,
 //! rule 7), and a key is bound in one place here, so that the menu shows the same key that runs it.
 
+use std::path::PathBuf;
+
 use gpui_kit::component::GlobalState;
 use gpui_kit::component::input;
 use gpui_kit::*;
+
+use crate::files::{Encoding, name_of};
 
 actions!(
     ide,
@@ -18,22 +22,61 @@ actions!(
         About,
         ShowProblems,
         ShowOutput,
-        ClosePanel
+        ClosePanel,
+        SaveAll,
+        CloseTab,
+        ReopenTab,
+        NextTab,
+        PreviousTab,
+        GoToLine,
+        CloseGoToLine,
+        GoBack,
+        GoForward,
+        ShowHistory,
+        ReadAsCp437,
+        ReadAsUtf8,
+        ConvertToCp437,
+        ConvertToUtf8
     ]
 );
 
+/// Opens a file of the recent ones.
+#[derive(Clone, PartialEq, serde::Deserialize, Action)]
+#[action(namespace = ide, no_json)]
+pub struct OpenRecent {
+    /// The file.
+    pub path: PathBuf,
+}
+
 /// The key context of the panels, where Esc closes the panel. The editor is not in it, so Esc there is the editor's.
 pub const PANEL_CONTEXT: &str = "IdePanel";
+
+/// The key context of the question for a line, where Esc closes it.
+pub const GO_TO_LINE_CONTEXT: &str = "IdeGoToLine";
+
+/// What the menus depend on.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MenuState {
+    /// Whether a compiler was found; without one, Run waits, as the toolbar's button does.
+    pub can_run: bool,
+    /// The recent files, the newest first.
+    pub recent: Vec<PathBuf>,
+    /// Whether a closed tab can be reopened.
+    pub can_reopen: bool,
+    /// Whether the file in front can be read again from the disk: it is named and has no unsaved changes.
+    pub can_read_again: bool,
+    /// The encoding of the file in front.
+    pub encoding: Encoding,
+}
 
 /// Binds the keys. Called once, before the window opens.
 pub fn init(cx: &mut App) {
     bind_keys(cx);
 }
 
-/// Gives the menus to the menu bar, which reads them when it is made. `can_run` is whether a compiler was found;
-/// without one, Run waits, as the toolbar's button does.
-pub fn set_menus(can_run: bool, cx: &mut App) {
-    GlobalState::global_mut(cx).set_app_menus(app_menus(can_run).into_iter().map(Menu::owned).collect());
+/// Gives the menus to the menu bar, which reads them when it is made and when it is told to.
+pub fn set_menus(state: &MenuState, cx: &mut App) {
+    GlobalState::global_mut(cx).set_app_menus(app_menus(state).into_iter().map(Menu::owned).collect());
 }
 
 /// The keys of the window's commands: F5 runs and F1 helps, as in QBasic and QB64's own IDE.
@@ -49,19 +92,60 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new(if mac { "cmd-o" } else { "ctrl-o" }, OpenProgram, None),
         KeyBinding::new(if mac { "cmd-n" } else { "ctrl-n" }, NewProgram, None),
         KeyBinding::new("escape", ClosePanel, Some(PANEL_CONTEXT)),
+        KeyBinding::new("escape", CloseGoToLine, Some(GO_TO_LINE_CONTEXT)),
+        KeyBinding::new(if mac { "cmd-w" } else { "ctrl-w" }, CloseTab, None),
+        KeyBinding::new(if mac { "cmd-shift-t" } else { "ctrl-shift-t" }, ReopenTab, None),
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        KeyBinding::new("ctrl-g", GoToLine, None),
+        // On macOS the editor moves by a word with these two, so they need others there (study 01 §8, step 8).
+        KeyBinding::new("alt-left", GoBack, None),
+        KeyBinding::new("alt-right", GoForward, None),
     ]);
 }
 
 /// The menus, in the order of the menu bar.
-pub fn app_menus(can_run: bool) -> Vec<Menu> {
+pub fn app_menus(state: &MenuState) -> Vec<Menu> {
+    let recent = state.recent.iter().map(|path| {
+        let folder = path.parent().map_or_else(String::new, |f| f.display().to_string());
+        MenuItem::action(
+            format!("{}   {folder}", name_of(path)),
+            OpenRecent { path: path.clone() },
+        )
+    });
+    let recent = MenuItem::submenu(menu("Open Recent", recent.collect())).disabled(state.recent.is_empty());
+    let is = |encoding| state.encoding == encoding;
+    let encodings = MenuItem::submenu(menu(
+        "Encoding",
+        vec![
+            MenuItem::action("Read Again as Code Page 437", ReadAsCp437)
+                .checked(is(Encoding::Cp437))
+                .disabled(!state.can_read_again),
+            MenuItem::action("Read Again as UTF-8", ReadAsUtf8)
+                .checked(is(Encoding::Utf8))
+                .disabled(!state.can_read_again),
+            MenuItem::separator(),
+            MenuItem::action("Convert to UTF-8", ConvertToUtf8).disabled(is(Encoding::Utf8)),
+            MenuItem::action("Convert to Code Page 437", ConvertToCp437).disabled(is(Encoding::Cp437)),
+        ],
+    ));
     vec![
         menu(
             "File",
             vec![
                 MenuItem::action("New", NewProgram),
                 MenuItem::action("Open…", OpenProgram),
+                recent,
+                MenuItem::separator(),
                 MenuItem::action("Save", SaveProgram),
                 MenuItem::action("Save As…", SaveProgramAs),
+                MenuItem::action("Save All", SaveAll),
+                MenuItem::separator(),
+                MenuItem::action("Close Tab", CloseTab),
+                MenuItem::action("Reopen Closed Tab", ReopenTab).disabled(!state.can_reopen),
+                MenuItem::separator(),
+                MenuItem::action("History of This File", ShowHistory),
+                encodings,
                 MenuItem::separator(),
                 MenuItem::action("Exit", Exit),
             ],
@@ -77,9 +161,17 @@ pub fn app_menus(can_run: bool) -> Vec<Menu> {
                 MenuItem::action("Copy", input::Copy),
                 MenuItem::action("Paste", input::Paste),
                 MenuItem::action("Select All", input::SelectAll),
-                MenuItem::separator(),
+            ],
+        ),
+        menu(
+            "Search",
+            vec![
                 MenuItem::action("Find…", input::Search),
                 MenuItem::action("Replace…", input::Replace),
+                MenuItem::separator(),
+                MenuItem::action("Go to Line…", GoToLine),
+                MenuItem::action("Go Back", GoBack),
+                MenuItem::action("Go Forward", GoForward),
             ],
         ),
         menu(
@@ -87,9 +179,15 @@ pub fn app_menus(can_run: bool) -> Vec<Menu> {
             vec![
                 MenuItem::action("Problems", ShowProblems),
                 MenuItem::action("Output", ShowOutput),
+                MenuItem::separator(),
+                MenuItem::action("Next Tab", NextTab),
+                MenuItem::action("Previous Tab", PreviousTab),
             ],
         ),
-        menu("Run", vec![MenuItem::action("Run", RunProgram).disabled(!can_run)]),
+        menu(
+            "Run",
+            vec![MenuItem::action("Run", RunProgram).disabled(!state.can_run)],
+        ),
         menu(
             "Help",
             vec![

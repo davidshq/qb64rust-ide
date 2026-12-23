@@ -5,8 +5,8 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -62,9 +62,37 @@ pub fn file_uri(path: &Path) -> String {
     uri
 }
 
+/// The path a `file:` address names, `None` for another kind of address. The server writes a drive's colon as `%3A`,
+/// so addresses are compared as paths, never as text.
+pub fn path_of(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let mut bytes = Vec::with_capacity(rest.len());
+    let mut left = rest.bytes();
+    while let Some(byte) = left.next() {
+        if byte == b'%' {
+            let digits = [left.next()?, left.next()?];
+            bytes.push(u8::from_str_radix(std::str::from_utf8(&digits).ok()?, 16).ok()?);
+        } else {
+            bytes.push(byte);
+        }
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    if !text.starts_with('/') {
+        // `server/share/a.bas` is a file on a network share, which only Windows names so.
+        return cfg!(windows).then(|| PathBuf::from(format!(r"\\{}", text.replace('/', r"\"))));
+    }
+    // `/C:/games` is `C:\games`.
+    let drive = text.as_bytes().get(2) == Some(&b':') && text.starts_with('/');
+    Some(if drive {
+        PathBuf::from(text[1..].replace('/', std::path::MAIN_SEPARATOR_STR))
+    } else {
+        PathBuf::from(text)
+    })
+}
+
 /// What the reader thread and the callers share.
 struct Shared {
-    stdin: Mutex<ChildStdin>,
+    stdin: Mutex<Box<dyn Write + Send>>,
     waiting: Mutex<HashMap<i64, Sender<Answer>>>,
 }
 
@@ -81,9 +109,13 @@ impl Shared {
 pub struct LspClient {
     shared: Arc<Shared>,
     next_id: AtomicI64,
-    child: Mutex<Child>,
+    /// The server's process; `None` for a test's stand-in.
+    child: Mutex<Option<Child>>,
     /// What the server sends unasked.
     pub notifications: Receiver<Notification>,
+    /// What answers in place of a server in a window's test.
+    #[cfg(test)]
+    stand_in: Option<Arc<StandIn>>,
 }
 
 impl LspClient {
@@ -107,7 +139,7 @@ impl LspClient {
             .take()
             .ok_or_else(|| anyhow::anyhow!("the server has no output pipe"))?;
         let shared = Arc::new(Shared {
-            stdin: Mutex::new(stdin),
+            stdin: Mutex::new(Box::new(stdin)),
             waiting: Mutex::new(HashMap::new()),
         });
         let (notify, notifications) = smol::channel::unbounded();
@@ -116,14 +148,19 @@ impl LspClient {
         let client = Arc::new(Self {
             shared,
             next_id: AtomicI64::new(1),
-            child: Mutex::new(child),
+            child: Mutex::new(Some(child)),
             notifications,
+            #[cfg(test)]
+            stand_in: None,
         });
         let answer = client.request(
             "initialize",
             json!({
                 "processId": std::process::id(),
                 "rootUri": file_uri(folder),
+                // The server looks for the program of an include file only in its workspace. A file may be opened from
+                // anywhere, so that is the whole drive; it looks no further than the folders above the file.
+                "workspaceFolders": workspace_folders(folder),
                 "capabilities": {},
             }),
         );
@@ -136,6 +173,14 @@ impl LspClient {
     pub fn request(&self, method: &str, params: Value) -> Receiver<Answer> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (answer, receiver) = smol::channel::bounded(1);
+        #[cfg(test)]
+        if let Some(stand_in) = &self.stand_in {
+            let found = stand_in.answers.lock().unwrap().get(method).cloned();
+            let _ = answer.try_send(Ok(found.unwrap_or_default()));
+            let mut sent = stand_in.sent.lock().unwrap();
+            sent.push(json!({ "method": method, "params": params }));
+            return receiver;
+        }
         if let Ok(mut waiting) = self.shared.waiting.lock() {
             waiting.insert(id, answer);
         }
@@ -146,6 +191,12 @@ impl LspClient {
 
     /// Sends a notification, which has no answer.
     pub fn notify(&self, method: &str, params: Value) {
+        #[cfg(test)]
+        if let Some(stand_in) = &self.stand_in {
+            let mut sent = stand_in.sent.lock().unwrap();
+            sent.push(json!({ "method": method, "params": params }));
+            return;
+        }
         self.shared
             .send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }));
     }
@@ -154,11 +205,26 @@ impl LspClient {
 impl Drop for LspClient {
     fn drop(&mut self) {
         self.notify("exit", Value::Null);
-        if let Ok(mut child) = self.child.lock() {
+        if let Ok(Some(child)) = self.child.lock().as_deref_mut() {
             let _ = child.kill();
             let _ = child.wait();
         }
     }
+}
+
+/// The roots of the drives of `folder` and of the user's Documents, as the server's workspace.
+fn workspace_folders(folder: &Path) -> Vec<Value> {
+    let root = |path: &Path| path.ancestors().last().map(Path::to_path_buf);
+    let mut roots: Vec<PathBuf> = [root(folder), dirs::document_dir().and_then(|d| root(&d))]
+        .into_iter()
+        .flatten()
+        .filter(|root| root.is_absolute())
+        .collect();
+    roots.dedup();
+    roots
+        .iter()
+        .map(|root| json!({ "uri": file_uri(root), "name": root.to_string_lossy() }))
+        .collect()
 }
 
 /// Reads the server's messages until its output ends, and hands each to whoever waits for it.
@@ -195,6 +261,56 @@ fn read_loop(mut input: impl BufRead, shared: &Shared, notify: &Sender<Notificat
     }
 }
 
+/// A stand-in for the server, for the window's tests: it keeps every message the window sends and answers a request at
+/// once with what the test gave for its method, else with null.
+#[cfg(test)]
+pub struct StandIn {
+    answers: Mutex<HashMap<String, Value>>,
+    sent: Mutex<Vec<Value>>,
+    notify: Sender<Notification>,
+}
+
+#[cfg(test)]
+impl StandIn {
+    /// A client whose server is the stand-in, and the stand-in.
+    pub fn client() -> (Arc<LspClient>, Arc<Self>) {
+        let (notify, notifications) = smol::channel::unbounded();
+        let stand_in = Arc::new(Self {
+            answers: Mutex::default(),
+            sent: Mutex::default(),
+            notify,
+        });
+        let client = LspClient {
+            shared: Arc::new(Shared {
+                stdin: Mutex::new(Box::new(std::io::sink())),
+                waiting: Mutex::default(),
+            }),
+            next_id: AtomicI64::new(1),
+            child: Mutex::new(None),
+            notifications,
+            stand_in: Some(stand_in.clone()),
+        };
+        (Arc::new(client), stand_in)
+    }
+
+    /// Sets the answer to a method, `Value::Null` being the answer to one that has none.
+    pub fn answer(&self, method: &str, answer: Value) {
+        self.answers.lock().unwrap().insert(method.into(), answer);
+    }
+
+    /// Sends the window a notification.
+    pub fn notify(&self, method: &str, params: Value) {
+        self.notify.try_send((method.into(), params)).unwrap();
+    }
+
+    /// The parameters of the messages of a method the window has sent, in order.
+    pub fn sent(&self, method: &str) -> Vec<Value> {
+        let sent = self.sent.lock().unwrap();
+        let of_method = sent.iter().filter(|m| m["method"] == method);
+        of_method.map(|m| m["params"].clone()).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +334,30 @@ mod tests {
             "file:///C:/my%20games/a%231.bas"
         );
         assert_eq!(file_uri(Path::new("/home/me/a.bas")), "file:///home/me/a.bas");
+    }
+
+    /// An address gives its path back, as this client writes it and as the server does.
+    #[test]
+    fn a_file_address_becomes_a_path() {
+        #[cfg(windows)]
+        for uri in ["file:///C:/my%20games/a%231.bas", "file:///C%3A/my%20games/a%231.bas"] {
+            assert_eq!(path_of(uri), Some(PathBuf::from(r"C:\my games\a#1.bas")));
+        }
+        // A network share, as the server writes it and as this client does.
+        #[cfg(windows)]
+        {
+            let share = Path::new(r"\\server\my share\a.bas");
+            for uri in ["file://server/my%20share/a.bas", &file_uri(share)] {
+                let path = path_of(uri).unwrap();
+                assert!(crate::files::same_path(&path, share), "{uri} is {path:?}");
+            }
+        }
+        assert_eq!(
+            path_of("file:///home/me/%C3%A9.bas"),
+            Some(PathBuf::from("/home/me/é.bas"))
+        );
+        assert_eq!(path_of("https://example.org/"), None);
+        assert_eq!(path_of("file:///a%2"), None);
     }
 
     #[test]
@@ -246,7 +386,7 @@ mod tests {
             .spawn()
             .unwrap();
         let shared = Shared {
-            stdin: Mutex::new(child.stdin.take().unwrap()),
+            stdin: Mutex::new(Box::new(child.stdin.take().unwrap())),
             waiting: Mutex::new(HashMap::new()),
         };
         let (seven, got_seven) = smol::channel::bounded(1);

@@ -8,19 +8,46 @@
 
 mod app;
 mod compiler;
+mod files;
+#[cfg(test)]
+mod files_tests;
 mod highlight;
+mod history;
 #[cfg(test)]
 mod library_tests;
 mod lsp_client;
 mod menus;
+mod place;
+mod places;
 mod providers;
 #[cfg(all(test, windows))]
 mod screenshot_tests;
+mod session;
 mod setup;
 #[cfg(test)]
 mod window_tests;
 
 use gpui_kit::*;
+
+/// Where the window opens: where it was, when that screen is there, else at its first place on the main screen.
+fn window_bounds(earlier: Option<session::WindowPlace>, cx: &App) -> WindowBounds {
+    let again = earlier.and_then(|earlier| {
+        let screens: Vec<_> = cx.displays().iter().map(|display| display.visible_bounds()).collect();
+        let was = Bounds {
+            origin: point(px(earlier.x), px(earlier.y)),
+            size: size(px(earlier.width), px(earlier.height)),
+        };
+        Some((place::again(was, &screens)?, earlier.maximized))
+    });
+    match again {
+        Some((bounds, true)) => WindowBounds::Maximized(bounds),
+        Some((bounds, false)) => WindowBounds::Windowed(bounds),
+        None => match cx.primary_display() {
+            Some(display) => WindowBounds::Windowed(place::first(display.visible_bounds())),
+            None => WindowBounds::centered(None, size(px(1100.), px(720.)), cx),
+        },
+    }
+}
 
 fn main() {
     gpui_kit::application()
@@ -29,18 +56,20 @@ fn main() {
             gpui_kit::init(cx);
             highlight::register(cx);
             menus::init(cx);
-            let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
+            let setup = setup::Setup::from_system();
+            let (session, restored) = session::Session::open(&setup.data);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(window_bounds(restored.window, cx)),
                 titlebar: Some(TitlebarOptions {
                     title: Some("QB64Rust IDE".into()),
                     ..Default::default()
                 }),
                 ..Default::default()
             };
-            let setup = setup::Setup::from_system();
-            gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::Ide::new(setup, window, cx)))
-                .detach_and_log_err(cx);
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| app::Ide::new(setup, session, restored, window, cx))
+            })
+            .detach_and_log_err(cx);
             cx.activate(true);
         });
 }

@@ -12,7 +12,7 @@ gpui-kit = { version = "1", features = ["tree-sitter"] }
 # The same version gpui-kit's editor traits speak; `proposed` holds the inline completion types they name.
 lsp-types = { version = "0.97", features = ["proposed"] }
 anyhow = "1"
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smol = "2"
 # The editor paints colors and error underlines only for a language with a tree-sitter grammar. There is no BASIC
@@ -23,6 +23,12 @@ tree-sitter-json = "0.24"
 # Where the user's Documents folder is: on Windows the known folder, which OneDrive may have moved. Already built
 # for gpui-kit.
 dirs = "6"
+# The local history: the hash that names a file's folder, compressed versions, their dates, and what differs between
+# two texts. gpui-kit's own dependencies already build them.
+sha2 = "0.11"
+flate2 = "1"
+jiff = "1"
+similar = "2"
 
 [features]
 # gpui-kit's driver: a debug build started with GPUI_KIT_DRIVER takes input and screenshots from a script.

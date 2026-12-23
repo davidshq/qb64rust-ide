@@ -21,6 +21,7 @@ use image::RgbaImage;
 
 use crate::app::Ide;
 use crate::compiler::{Built, Message, Severity};
+use crate::session::Session;
 use crate::setup::Setup;
 use crate::window_tests::{QueuedDialogs, Scratch};
 
@@ -93,8 +94,11 @@ fn open(cx: &mut HeadlessAppContext, scratch: &Scratch) -> (AnyWindowHandle, Ent
         reference: None,
         untitled_folder: scratch.0.join("untitled"),
         documents: scratch.0.clone(),
+        data: scratch.0.join("data"),
         dialogs: Rc::new(QueuedDialogs::default()),
+        server: None,
     };
+    let (session, restored) = Session::open(&setup.data);
     let opening = cx.update(|cx| {
         gpui_kit::open_window(
             WindowOptions {
@@ -107,7 +111,7 @@ fn open(cx: &mut HeadlessAppContext, scratch: &Scratch) -> (AnyWindowHandle, Ent
                 ..Default::default()
             },
             cx,
-            move |window, cx| cx.new(|cx| Ide::new(setup, window, cx)),
+            move |window, cx| cx.new(|cx| Ide::new(setup, session, restored, window, cx)),
         )
     });
     cx.run_until_parked();

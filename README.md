@@ -14,22 +14,42 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 
 ## What it does
 
-- **Edit** a program, with line numbers, folding, and colors for keywords, strings, numbers and comments.
+- **Edit** programs, with line numbers, folding, and colors for keywords, strings, numbers and comments. Each
+  open file has a tab, shown when there are two or more. Ctrl+Tab and Ctrl+Shift+Tab go through them, Ctrl+W
+  closes one, and Ctrl+Shift+T opens the last closed one again.
+- **Nothing typed is lost.** Closing the IDE asks nothing: the next start brings back the open files, their
+  cursors and every unsaved change, programs never saved among them. Unsaved text is written a second after
+  the last key, and at the latest five seconds after the first, so a crash loses a few seconds at most. Closing
+  one tab with unsaved changes asks whether to save them.
+- **A history of each file** (File, History of This File), in the panel on the right, with no Git: every version
+  the IDE saved, what differs from the text in the editor, and Restore. "Settings and data" below says how much
+  is kept.
+- **Changes by another program** are noticed when the window becomes active and before a save. An unchanged
+  file is loaded again. For one changed on both sides the IDE asks which text to keep, and the other goes into
+  the history.
+- **Code page 437 and UTF-8.** An old program shows its boxes and accents, and is saved with its own bytes and
+  line endings. The status line names the encoding, and File, Encoding reads the file in the other one or
+  converts it. A new program is UTF-8: at its first character above 127 the IDE adds `$STRINGS:UTF8`, or
+  `'$ENCODING:UTF8` in a `.bi` or `.bm` file.
 - **Errors as you type**, underlined, from QB64Rust's own language server (`qb64rust lsp`). The status line at
   the bottom says "OK" or shows the first error.
-- **Completion, hover and go to definition**, from the same server.
-- **A menu bar** with every command and its key: File, Edit, View, Run and Help.
-- **Run** (F5, Ctrl+F5 or the button): saves the program, builds it with `qb64rust`, and starts it. Until
+- **Completion, hover and go to definition**, from the same server. A definition in another file opens it.
+- **Moving around**, in the Search menu: Find, Replace, Go to Line (Ctrl+G), and Go Back and Go Forward
+  (Alt+Left and Alt+Right) through the places jumped from.
+- **A menu bar** with every command and its key: File, Edit, Search, View, Run and Help.
+- **Run** (F5, Ctrl+F5 or the button): saves the program's changed files, builds it with `qb64rust`, and starts
+  it. With an include file in front it builds the program that includes it, which the toolbar names. Until
   there is a debugger, F5 and Ctrl+F5 do the same. A build that reports errors or warnings opens the Problems
-  tab at the bottom; a click on one goes to its line. The Output tab (View, Output) holds everything the last
-  build printed.
+  tab at the bottom; a click on one goes to its file and line. The Output tab (View, Output) holds everything
+  the last build printed.
 - **Help** (F1 or the button): the language reference's page of the word under the cursor, in the panel on the
   right. Help, About gives the version and the compiler in use.
-- **Panels**: Help on the right, Problems and Output at the bottom. Each opens when it has something to show
-  or is chosen in the View menu, closes with its ✕ or with Esc, and keeps the size it was given while the IDE
-  runs.
-- **New** (Ctrl+N), **Open** (Ctrl+O), **Save** (Ctrl+S), **Save As** and **Exit**, in the File menu. A new
-  program can be run before it is saved: it lives in a file of its own in the temporary folder until then.
+- **Panels**: Help and History on the right, Problems and Output at the bottom. Each opens when it has something
+  to show or is chosen in a menu, closes with its ✕ or with Esc, and keeps the size it was given, also after a
+  restart. The window opens where it was, and always fits its screen.
+- **New** (Ctrl+N), **Open** (Ctrl+O), **Open Recent**, **Save** (Ctrl+S), **Save As**, **Save All** and
+  **Exit**, in the File menu. A new program can be run before it is saved: it lives in a file of its own in the
+  temporary folder until then.
 
 ## Running it
 
@@ -53,6 +73,31 @@ cargo run --release
 The first build compiles gpui and takes several minutes. It needs Rust 1.100 or later, which
 `rust-toolchain.toml` pins.
 
+## Settings and data
+
+The IDE keeps its own data in `%LOCALAPPDATA%\qb64rust-ide`: the open files and unsaved text (`sessions\`), the
+recent files (`recent.json`) and the versions of the history (`history\`). They stay on this computer. An
+uninstall leaves the folder, so that no work is lost; delete it to remove them. The variable `QB64RUST_IDE_DATA`
+names another folder, for a trial.
+
+There is no settings form yet. The history's four settings are in a file `settings.json` in that folder, which you
+make yourself. These are the defaults:
+
+```json
+{ "history": { "every_version_days": 30, "days": 365, "versions": null, "megabytes": 250 } }
+```
+
+| Key | What it says |
+|---|---|
+| `every_version_days` | Every version of a file's last days is kept, this many days |
+| `days` | After them the last version of each day is kept, up to this many days in all. 0 in this one and the one above turns the history off |
+| `versions` | The most versions of a file. `null`: no limit |
+| `megabytes` | The most space for the versions of a file, compressed |
+
+Only days on which the file was saved count, so an old project keeps its history. The file is read when the IDE
+starts. A value that is not understood counts as its default, or as no limit for `versions`, and the status line
+names it.
+
 ## What is not done
 
 - The debugger. QB64Rust has a debug adapter (`qb64rust dap`); this window has no breakpoints or variables yet.
@@ -61,7 +106,6 @@ The first build compiles gpui and takes several minutes. It needs Rust 1.100 or 
   paints colors and error underlines only for a language with a grammar, so `qb64` borrows gpui-kit's JSON
   grammar with no highlights of its own.
 - Rename, signature help, formatting, the outline and code actions, which the server has.
-- Files in code page 437: a byte above 127 is shown as a replacement character.
 - The first build's toolchain download. If the C++ toolchain is missing, the build's error says so; run
   `qb64rust toolchain install` once.
 - Linux: it builds and its window opens in WSL (Ubuntu 24.04), but the server and a build have not been tried
@@ -76,10 +120,11 @@ cargo test
 The tests cover the server's message format, the reading of the compiler's output, the colors, the help page
 and the choice of completions.
 
-The window has tests of its own in `src/window_tests.rs`. They open the real window headless, through
-gpui-kit's test support, and drive it with clicks and keys: the menus, the panels, Esc, Save, Save As, Open,
-Problems and Output. They need no `qb64rust` and open no file dialog: the window is given a setup with no
-compiler and dialogs that answer at once (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
+The window has tests of its own in `src/window_tests.rs` and `src/files_tests.rs`. They open the real window
+headless, through gpui-kit's test support, and drive it with clicks and keys: the first file holds the menus, the
+panels, Esc, Save, Save As, Open, Problems and Output; the second holds tabs, the session across a restart, changes
+on disk, the history and encodings. They need no `qb64rust` and open no file dialog: the window is given a setup
+with no compiler, dialogs that answer at once and a stand-in for the language server (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
 bar and tab bar still work headless.
 
 The screenshot tests in `src/screenshot_tests.rs` draw the same window to an image, with no screen, and check

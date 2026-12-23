@@ -27,6 +27,9 @@ It installs for the current user only, with no administrator prompt, into
 build, so it cannot live under `Program Files`. The folder's name has no space because QB64Rust 0.9.0's compiler
 fails every build when its own path has one; QB64Rust fixed that after 0.9.0.
 
+The uninstall leaves the IDE's data in `%LOCALAPPDATA%\qb64rust-ide`: unsaved text, the open files, and the versions
+of each file. An installer that is run again finds them there. `README.md`, "Settings and data", names what is in it.
+
 ## Building it
 
 Inno Setup 7 must be installed (`winget install JRSoftware.InnoSetup.7`, which installs it for the current user).

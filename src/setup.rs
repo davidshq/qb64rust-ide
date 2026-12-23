@@ -1,25 +1,41 @@
 //! What the window is given from outside: where the compiler and the reference are, where an untitled program
-//! lives, and how to ask the user for a file. The real ones come from the system; a test gives its own, so that it
-//! can drive the window with no `qb64rust` and no file dialog.
+//! lives, where the IDE keeps its own data, and how to ask the user. The real ones come from the system; a test gives
+//! its own, so that it can drive the window with no `qb64rust` and no file dialog.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
 
-use gpui_kit::{App, PathPromptOptions};
+use gpui_kit::{App, PathPromptOptions, PromptButton, PromptLevel, Window};
 
 use crate::compiler;
 
 /// The answer of a file dialog: the path chosen, `None` when the user cancelled, or the dialog's error.
 pub type PathAnswer = Pin<Box<dyn Future<Output = Result<Option<PathBuf>, String>>>>;
 
-/// How the window asks the user for a file.
+/// What to do with a file's unsaved changes when its tab closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseAnswer {
+    /// Save them, then close.
+    Save,
+    /// Close without them.
+    DontSave,
+    /// Leave the tab open.
+    Cancel,
+}
+
+/// The answer to come of the question about unsaved changes.
+pub type CloseQuestion = Pin<Box<dyn Future<Output = CloseAnswer>>>;
+
+/// How the window asks the user.
 pub trait Dialogs {
     /// Asks where to save a program, starting in `folder` with `name` offered.
     fn save_path(&self, folder: &Path, name: &str, cx: &mut App) -> PathAnswer;
     /// Asks which program to open.
     fn open_path(&self, cx: &mut App) -> PathAnswer;
+    /// Asks what to do with the unsaved changes of the file called `name`, whose tab closes.
+    fn close_tab(&self, name: &str, window: &mut Window, cx: &mut App) -> CloseQuestion;
 }
 
 /// The system's own file dialogs.
@@ -54,6 +70,25 @@ impl Dialogs for SystemDialogs {
             }
         })
     }
+
+    /// The system's message box with three buttons. Esc and its close button are Cancel.
+    fn close_tab(&self, name: &str, window: &mut Window, cx: &mut App) -> CloseQuestion {
+        let question = format!("Save the changes to {name}?");
+        let answers = [
+            PromptButton::ok("Save"),
+            PromptButton::new("Don't Save"),
+            PromptButton::cancel("Cancel"),
+        ];
+        let detail = Some("Its tab closes. Changes that are not saved are lost.");
+        let answer = window.prompt(PromptLevel::Warning, &question, detail, &answers, cx);
+        Box::pin(async move {
+            match answer.await {
+                Ok(0) => CloseAnswer::Save,
+                Ok(1) => CloseAnswer::DontSave,
+                _ => CloseAnswer::Cancel,
+            }
+        })
+    }
 }
 
 /// What the window starts from.
@@ -69,8 +104,13 @@ pub struct Setup {
     pub untitled_folder: PathBuf,
     /// The folder a first save offers.
     pub documents: PathBuf,
-    /// How to ask for a file.
+    /// The folder of the IDE's own data: the session, unsaved text, the history and the settings.
+    pub data: PathBuf,
+    /// How to ask the user.
     pub dialogs: Rc<dyn Dialogs>,
+    /// What answers in place of a language server in a test.
+    #[cfg(test)]
+    pub server: Option<std::sync::Arc<crate::lsp_client::LspClient>>,
 }
 
 impl Setup {
@@ -86,7 +126,10 @@ impl Setup {
             reference: compiler::find_reference(),
             untitled_folder,
             documents: documents_folder(),
+            data: data_folder(),
             dialogs: Rc::new(SystemDialogs),
+            #[cfg(test)]
+            server: None,
         }
     }
 
@@ -102,6 +145,19 @@ impl Setup {
             n += 1;
         }
     }
+}
+
+/// The variable that names another folder for the IDE's own data, for a trial that must not touch the user's.
+pub const DATA_VARIABLE: &str = "QB64RUST_IDE_DATA";
+
+/// The folder of the IDE's own data: the one `QB64RUST_IDE_DATA` names, else `qb64rust-ide` in the user's local
+/// application data, on Windows `%LOCALAPPDATA%`. It is not in the IDE's own folder, so an uninstall leaves it.
+fn data_folder() -> PathBuf {
+    std::env::var_os(DATA_VARIABLE)
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| dirs::data_local_dir().map(|folder| folder.join("qb64rust-ide")))
+        .unwrap_or_else(|| std::env::temp_dir().join("qb64rust-ide-data"))
 }
 
 /// Where a first save is offered: the user's Documents folder, else the home folder, else the current one. The
