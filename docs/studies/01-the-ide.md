@@ -242,8 +242,8 @@ part is a window over it. The step is §8's.
 | **Editing** | Undo, find and replace, folding, several cursors | The editor component | Built |
 | | Colors, errors as typed, completion, hover, go to definition | `qb64rust lsp` | Built, colors by a stand-in |
 | | Rename, find all uses, the parameter hint, quick fixes, format | `qb64rust lsp`, the formatter | Built |
-| | Tidy each line (off by default), comment and uncomment | The formatter | 1 |
-| | The closing line of a block added (`END SUB`, `NEXT`), and code snippets (§5a) | | 1 |
+| | Tidy each line (off by default), comment and uncomment | The formatter | Built |
+| | The closing line of a block added (`END SUB`, `NEXT`), and code snippets (§5a) | `textDocument/onTypeFormatting`, `qb64rust/snippets` | Built |
 | | Expand the selection to the enclosing block (`IF … END IF`, `SUB … END SUB`) on one key, and shrink it back (§6a) | `textDocument/selectionRange`, which `qb64rust lsp` does not answer yet | 1 |
 | | Tabs, go back and forward, go to line | | Built |
 | | Code page 437 and UTF-8 files, and converting between them | `qb64rust/documentEncoding`, `qb64rust/declaredEncoding` | Built |
@@ -298,8 +298,8 @@ to avoid.
 
 ## 7. What it is today
 
-The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, and four changes of step 1,
-`window-frame`, `installer-trial`, `files-and-session` and `code-tools`. `README.md` lists what it does; the specs are in `openspec\specs\`.
+The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, and five changes of step 1,
+`window-frame`, `installer-trial`, `files-and-session`, `code-tools` and `typing-aids`. `README.md` lists what it does; the specs are in `openspec\specs\`.
 
 - **Built:** the rows marked "Built" in §6. A menu bar (File, Edit, Search, View, Run, Help) and a toolbar of
   five buttons. The three panels of §5: SUBs on the left; Help and History as tabs on the right; Problems, Output and
@@ -308,11 +308,11 @@ The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, an
   5,085-line program is no slower than in a one-line program. With 20 files of 2,000 lines open at the last
   close, a debug build answers its first command 0.7 s after the start, against 0.4 to 0.5 s with one file
   (2026-12-23).
-- **Size:** 11,544 lines of Rust in 23 files, tests included (2026-12-23).
+- **Size:** 13,027 lines of Rust in 27 files, tests included (2026-12-23).
 - **A stand-in, against rule 8:** the colors come from a keyword list of ours in `src\highlight.rs`, because
   the server does not answer `textDocument/semanticTokens` yet.
-- **Tests:** 218, of which 139 drive the whole window headless (`src\window_tests.rs`, `src\files_tests.rs` and
-  `src\tools_tests.rs`), with no `qb64rust` and no file dialog, and one draws it to a picture through wgpu
+- **Tests:** 258, of which 162 drive the whole window headless (`src\window_tests.rs`, `src\files_tests.rs`,
+  `src\tools_tests.rs` and `src\typing_tests.rs`), with no `qb64rust` and no file dialog, and one draws it to a picture through wgpu
   (`src\screenshot_tests.rs`). The real server and the file dialogs are still checked by hand.
 - **A rough installer, measured** (the change `installer-trial`, 2026-12-21; `installer\README.md`). Inno
   Setup 7 builds it, for one user and with no administrator prompt, into `%LOCALAPPDATA%\Programs\QB64RustIDE`,
@@ -350,7 +350,7 @@ After step 5 we try the day's work of §3.
 | 2 | `installer-trial` | A rough installer, to measure its size and its time to install in Windows Sandbox. Done |
 | 3 | `files-and-session` | Tabs, go back and forward, go to line, recent programs, the session restored, work never lost, the local history, code page 437 and converting. Done |
 | 4 | `code-tools` | What rests on the language server: the SUBs list in the left panel, rename, find all uses, the parameter hint, quick fixes, format. Done |
-| 5 | `typing-aids` | Tidying each line, comment and uncomment, the closing line of a block, snippets |
+| 5 | `typing-aids` | Tidying each line, comment and uncomment, the closing line of a block, snippets. Done |
 | 6 | `run-commands` | Build only, check without building, the command line, the program's console output and input in the Output tab, the scratch program |
 | 7 | `help-and-learning` | The reference's contents, index and search, the tutorial, the cookbook, the topic guides, examples that run and go into the program, where each word comes from |
 | 8 | `look-and-settings` | The light, dark and classic blue themes, font size, the IDE's own settings, expanding the selection |

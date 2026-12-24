@@ -39,6 +39,11 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 - **Rename** (F2) changes a name in every file of the program. It opens the files it changes and saves none, and one
   Undo in each takes it back. **Quick Fix** (Ctrl+.) offers what the server can change at the cursor, such as adding a
   missing `$EXTENSIONS` line. **Format This File** (Shift+Alt+F) lays the file out as `qb64rust.toml` says.
+- **Help while typing.** Ctrl+/ comments the selected lines out and in again. Enter after the first line of a block,
+  such as `FOR` or `SUB`, adds its closing line if it is missing. Typing `sub`, `function`, `select`, `type`, `for`,
+  `do`, `dowhile`, `if` or `ifelse` alone in a line and choosing the entry with a description puts in the whole block;
+  Tab goes through its places. The closing line and these blocks need a `qb64rust` newer than 0.9.0. A setting tidies
+  each line as the cursor leaves it ("Settings and data" below).
 - **Moving around**, in the Search menu: Find, Replace, Find All Uses (Shift+F12), Go to Line (Ctrl+G), and Go Back
   and Go Forward (Alt+Left and Alt+Right) through the places jumped from. View, SUBs (Ctrl+Shift+O) lists every SUB
   and FUNCTION of the open programs, with a box to find one by typing.
@@ -87,11 +92,14 @@ recent files (`recent.json`) and the versions of the history (`history\`). They 
 uninstall leaves the folder, so that no work is lost; delete it to remove them. The variable `QB64RUST_IDE_DATA`
 names another folder, for a trial.
 
-There is no settings form yet. The history's four settings are in a file `settings.json` in that folder, which you
-make yourself. These are the defaults:
+There is no settings form yet. The settings are in a file `settings.json` in that folder, which you make yourself.
+These are the defaults:
 
 ```json
-{ "history": { "every_version_days": 30, "days": 365, "versions": null, "megabytes": 250 } }
+{
+  "history": { "every_version_days": 30, "days": 365, "versions": null, "megabytes": 250 },
+  "typing": { "tidy_lines": false }
+}
 ```
 
 | Key | What it says |
@@ -100,6 +108,7 @@ make yourself. These are the defaults:
 | `days` | After them the last version of each day is kept, up to this many days in all. 0 in this one and the one above turns the history off |
 | `versions` | The most versions of a file. `null`: no limit |
 | `megabytes` | The most space for the versions of a file, compressed |
+| `tidy_lines` | `true`: each line you typed in is laid out as Format This File does, once the cursor has left it and the program has no syntax error |
 
 Only days on which the file was saved count, so an old project keeps its history. The file is read when the IDE
 starts. A value that is not understood counts as its default, or as no limit for `versions`, and the status line
@@ -112,7 +121,6 @@ names it.
   not answer `textDocument/semanticTokens` yet, and there is no Tree-sitter grammar for QB64. The editor
   paints colors and error underlines only for a language with a grammar, so `qb64` borrows gpui-kit's JSON
   grammar with no highlights of its own.
-- Help while typing: tidying each line, comment and uncomment, the closing line of a block, and snippets.
 - The first build's toolchain download. If the C++ toolchain is missing, the build's error says so; run
   `qb64rust toolchain install` once.
 - Linux: it builds and its window opens in WSL (Ubuntu 24.04), but the server and a build have not been tried
@@ -127,11 +135,12 @@ cargo test
 The tests cover the server's message format, the reading of the compiler's output, the colors, the help page
 and the choice of completions.
 
-The window has tests of its own in `src/window_tests.rs`, `src/files_tests.rs` and `src/tools_tests.rs`.
+The window has tests of its own in `src/window_tests.rs`, `src/files_tests.rs`, `src/tools_tests.rs` and
+`src/typing_tests.rs`.
 They open the real window headless, through gpui-kit's test support, and drive it with clicks and keys: the first file holds the menus, the
 panels, Esc, Save, Save As, Open, Problems and Output; the second holds tabs, the session across a restart, changes
 on disk, the history and encodings; the third holds the SUBs list, rename, all uses, quick fixes, format and the
-parameter hint. They need no `qb64rust` and open no file dialog: the window is given a setup
+parameter hint; the fourth holds the help while typing. They need no `qb64rust` and open no file dialog: the window is given a setup
 with no compiler, dialogs that answer at once and a stand-in for the language server (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
 bar and tab bar still work headless.
 

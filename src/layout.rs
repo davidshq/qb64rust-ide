@@ -4,7 +4,7 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::diff::Diff;
-use gpui_kit::component::input::{Editor, Escape, Input};
+use gpui_kit::component::input::{Editor, Escape, Input, Redo, Undo};
 use gpui_kit::component::label::Label;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -19,7 +19,7 @@ use super::{BottomTab, Ide, Panel, RightTab, Status, message_label};
 use crate::compiler::Severity;
 use crate::menus::{
     CloseGoToLine, ClosePanel, CloseRename, GO_TO_LINE_CONTEXT, NewProgram, OpenProgram, PANEL_CONTEXT, RENAME_CONTEXT,
-    RunProgram, SaveProgram, ShowHelp,
+    RunProgram, SNIPPET_CONTEXT, SaveProgram, ShowHelp,
 };
 
 /// The sizes a panel opens at the first time.
@@ -690,8 +690,14 @@ impl Render for Ide {
                         if this.hint.is_some() && !listing {
                             this.close_hint(cx);
                             cx.stop_propagation();
+                        } else if this.is_filling() && !listing {
+                            this.stop_filling(cx);
+                            cx.stop_propagation();
                         }
                     }))
+                    .capture_action(cx.listener(|this, _: &Undo, _, cx| this.before_undo(cx)))
+                    .capture_action(cx.listener(|this, _: &Redo, _, cx| this.before_undo(cx)))
+                    .when(self.is_filling(), |code| code.key_context(SNIPPET_CONTEXT))
                     .child(editor)
                     .children(self.render_hint(cx)),
             );
@@ -758,6 +764,9 @@ impl Render for Ide {
             .on_action(cx.listener(Self::find_uses))
             .on_action(cx.listener(Self::format_file))
             .on_action(cx.listener(Self::parameter_hint))
+            .on_action(cx.listener(Self::toggle_comment))
+            .on_action(cx.listener(Self::next_place))
+            .on_action(cx.listener(Self::previous_place))
             .child(
                 div()
                     .h(px(30.))

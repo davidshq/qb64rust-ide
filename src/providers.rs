@@ -10,12 +10,12 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use gpui_kit::component::input::{
-    CompletionProvider, DefinitionProvider, DocumentRangeSemanticTokensProvider, HoverProvider, Rope,
+    CompletionProvider, DefinitionProvider, DocumentRangeSemanticTokensProvider, HoverProvider, Rope, RopeExt,
 };
 use gpui_kit::{App, AppContext as _, Task, Window};
 use lsp_types::{
-    CompletionContext, CompletionResponse, GotoDefinitionResponse, Hover, LocationLink, SemanticTokens,
-    SemanticTokensLegend,
+    CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit,
+    GotoDefinitionResponse, Hover, LocationLink, SemanticTokens, SemanticTokensLegend, TextEdit,
 };
 use serde_json::{Value, json};
 
@@ -23,6 +23,7 @@ use crate::edits;
 use crate::files::Encoding;
 use crate::highlight;
 use crate::lsp_client::{Answer, LspClient};
+use crate::snippets::{Offer, Snippet, Snippets};
 
 /// The open document as the server knows it: its address, and the text last sent.
 pub struct Document {
@@ -135,7 +136,12 @@ pub async fn answer<T: serde::de::DeserializeOwned>(waiting: smol::channel::Rece
 }
 
 /// The editor's providers, all answered by one document's server.
-pub struct ServerProviders(pub Rc<Document>);
+pub struct ServerProviders {
+    /// The document.
+    pub document: Rc<Document>,
+    /// The snippets, which the completion list offers too.
+    pub snippets: Rc<Snippets>,
+}
 
 impl CompletionProvider for ServerProviders {
     fn completions(
@@ -146,18 +152,25 @@ impl CompletionProvider for ServerProviders {
         _window: &mut Window,
         cx: &mut App,
     ) -> Task<Result<CompletionResponse>> {
-        if in_string_or_comment(&line_before(text, offset)) {
+        let line = line_before(text, offset);
+        if in_string_or_comment(&line) {
+            self.snippets.withdraw();
             return Task::ready(Ok(CompletionResponse::Array(vec![])));
         }
-        let waiting = self.0.ask("textDocument/completion", text, offset);
+        let waiting = self.document.ask("textDocument/completion", text, offset);
         let typed = word_before(text, offset);
+        let snippets = self.offer_snippets(text, offset, &line, &typed);
         cx.background_spawn(async move {
             let items = match answer(waiting).await? {
                 None => vec![],
                 Some(CompletionResponse::Array(items)) => items,
                 Some(CompletionResponse::List(list)) => list.items,
             };
-            Ok(CompletionResponse::Array(keep_matching(items, &typed)))
+            Ok(CompletionResponse::Array(with_snippets(
+                keep_matching(items, &typed),
+                snippets,
+                &typed,
+            )))
         })
     }
 
@@ -168,6 +181,41 @@ impl CompletionProvider for ServerProviders {
             .last()
             .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.')
     }
+}
+
+impl ServerProviders {
+    /// The snippets for the word `typed` before `offset`, as entries of the completion list. A snippet is a block, so
+    /// they are offered only for a word that is alone in its line, `line` being the text before `offset`.
+    fn offer_snippets(&self, text: &Rope, offset: usize, line: &str, typed: &str) -> Vec<CompletionItem> {
+        let after = text.chars_at(offset).take_while(|c| *c != '\n');
+        if line.trim_start() != typed || !after.into_iter().all(char::is_whitespace) {
+            self.snippets.withdraw();
+            return vec![];
+        }
+        let start = offset - typed.len();
+        let word = lsp_types::Range::new(text.offset_to_position(start), text.offset_to_position(offset));
+        let indent = &line[..line.len() - typed.len()];
+        let offers = self.snippets.offer(typed, start, indent, "    ");
+        let item = |(snippet, offer): (Snippet, Offer)| CompletionItem {
+            label: snippet.prefix,
+            kind: Some(CompletionItemKind::SNIPPET),
+            detail: Some(snippet.description),
+            text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(word, offer.expanded.text))),
+            ..CompletionItem::default()
+        };
+        offers.into_iter().map(item).collect()
+    }
+}
+
+/// The names and the snippets in one list: a snippet whose word is typed in full first, the others last. A name typed in
+/// full leaves nothing to choose, so there is no list: Enter after `THEN` then starts a new line.
+fn with_snippets(names: Vec<CompletionItem>, snippets: Vec<CompletionItem>, typed: &str) -> Vec<CompletionItem> {
+    let whole = |item: &CompletionItem| item.label.eq_ignore_ascii_case(typed);
+    let (first, last): (Vec<_>, Vec<_>) = snippets.into_iter().partition(whole);
+    if first.is_empty() && names.iter().any(whole) {
+        return vec![];
+    }
+    first.into_iter().chain(names).chain(last).collect()
 }
 
 /// The text of the line from its start to `offset`.
@@ -239,7 +287,7 @@ fn keep_matching(items: Vec<lsp_types::CompletionItem>, typed: &str) -> Vec<lsp_
 
 impl HoverProvider for ServerProviders {
     fn hover(&self, text: &Rope, offset: usize, _window: &mut Window, cx: &mut App) -> Task<Result<Option<Hover>>> {
-        let waiting = self.0.ask("textDocument/hover", text, offset);
+        let waiting = self.document.ask("textDocument/hover", text, offset);
         cx.background_spawn(async move { answer(waiting).await })
     }
 }
@@ -252,7 +300,7 @@ impl DefinitionProvider for ServerProviders {
         _window: &mut Window,
         cx: &mut App,
     ) -> Task<Result<Vec<LocationLink>>> {
-        let waiting = self.0.ask("textDocument/definition", text, offset);
+        let waiting = self.document.ask("textDocument/definition", text, offset);
         cx.background_spawn(async move {
             let found: Option<GotoDefinitionResponse> = answer(waiting).await?;
             let link = |location: lsp_types::Location| LocationLink {

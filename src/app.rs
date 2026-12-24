@@ -1,6 +1,6 @@
 //! The window's state and its commands: the server, builds, help, the panels and the places the user goes to. The
 //! open files are in `tabs.rs`, reading and writing them in `saving.rs`, the tools that rest on the language server in
-//! `tools.rs`, and how it is drawn in `layout.rs`.
+//! `tools.rs`, help while typing in `typing.rs`, and how it is drawn in `layout.rs`.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -24,6 +24,7 @@ use crate::menus::{
 use crate::places::{Place, Places};
 use crate::session::{Closed, Recent, Restored, Session, WindowPlace};
 use crate::setup::Setup;
+use crate::snippets::{Session as Filling, Snippets};
 
 // Child modules, so that they reach the window's state without making it public.
 #[path = "layout.rs"]
@@ -34,6 +35,8 @@ mod saving;
 mod tabs;
 #[path = "tools.rs"]
 mod tools;
+#[path = "typing.rs"]
+mod typing;
 
 use saving::Versions;
 use tabs::{Jump, Tab};
@@ -190,6 +193,20 @@ pub struct Ide {
     /// The form of the call at the cursor, while it is shown.
     hint: Option<Hint>,
     asking_hint: Option<Task<()>>,
+    /// How many questions for a block's closing line are under way.
+    closing: usize,
+    snippets: Rc<Snippets>,
+    /// The snippet whose places are being filled in, and the number of its tab.
+    filling: Option<(u64, Filling)>,
+    /// Whether each line is tidied when the cursor leaves it, as `settings.json` says.
+    tidies: bool,
+    /// The question for tidy lines under way.
+    tidying: Option<Task<()>>,
+    /// Whether the server has refused it since its last report of errors: its answer is empty then, as for lines that
+    /// are tidy. It is not asked again before the next report.
+    tidy_refused: bool,
+    /// The text that Undo or Redo is about to change.
+    undoing: Option<SharedString>,
     /// What the server said with `window/showMessage` since the last command that asked it for a change.
     server_said: Option<String>,
     history: History,
@@ -229,6 +246,8 @@ impl Ide {
         cx: &mut Context<Self>,
     ) -> Self {
         let (history, mut problems) = History::open(&setup.data);
+        let (tidies, wrong) = typing::tidies_lines(&setup.data);
+        problems.extend(wrong);
         let recent = Recent::new(&setup.data);
         let menus = MenuState::default();
         crate::menus::set_menus(&menus, cx);
@@ -273,6 +292,13 @@ impl Ide {
             uses: None,
             hint: None,
             asking_hint: None,
+            closing: 0,
+            snippets: Rc::default(),
+            filling: None,
+            tidies,
+            tidying: None,
+            tidy_refused: false,
+            undoing: None,
             server_said: None,
             keys_to: None,
             history,
@@ -295,7 +321,8 @@ impl Ide {
         };
         let folder = restored.tabs.get(restored.front).filter(|(tab, _)| tab.named);
         let folder = folder.and_then(|(tab, _)| tab.path.parent().map(Path::to_path_buf));
-        let server = ide.start_server(folder, cx).err();
+        let server = ide.start_server(folder, window, cx).err();
+        ide.ask_snippets(cx);
         let mut front = 0;
         problems.splice(0..0, restored.problems);
         for (ix, (state, text)) in restored.tabs.into_iter().enumerate() {
@@ -347,7 +374,12 @@ impl Ide {
 
     /// Starts `qb64rust lsp` in `folder`, else in the folder of new programs, and listens for what it sends unasked.
     /// Without a compiler there is none.
-    fn start_server(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) -> anyhow::Result<()> {
+    fn start_server(
+        &mut self,
+        folder: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
         let folder = folder
             .filter(|folder| folder.is_dir())
             .unwrap_or_else(|| self.setup.untitled_folder.clone());
@@ -365,10 +397,10 @@ impl Ide {
         };
         let notifications = client.notifications.clone();
         self.client = Some(client);
-        self._tasks.push(cx.spawn(async move |this, cx| {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             while let Ok((method, params)) = notifications.recv().await {
-                let heard = this.update(cx, |this, cx| match method.as_str() {
-                    "textDocument/publishDiagnostics" => this.show_diagnostics(&params, cx),
+                let heard = this.update_in(cx, |this, window, cx| match method.as_str() {
+                    "textDocument/publishDiagnostics" => this.show_diagnostics(&params, window, cx),
                     "qb64rust/program" => this.program_found(&params, cx),
                     "window/showMessage" => this.server_says(&params, cx),
                     _ => {}
@@ -411,7 +443,7 @@ impl Ide {
     }
 
     /// Puts the server's diagnostics of a file under its code, and in the status line when it is in front.
-    fn show_diagnostics(&mut self, params: &Value, cx: &mut Context<Self>) {
+    fn show_diagnostics(&mut self, params: &Value, window: &mut Window, cx: &mut Context<Self>) {
         // They come after each parse, for the files that are not open too.
         self.subs_may_have_changed(cx);
         let Some(ix) = self.tab_of_uri(params) else { return };
@@ -443,6 +475,8 @@ impl Ide {
         {
             self.status = self.live_status();
         }
+        self.tidy_refused = false;
+        self.tidy(self.tabs[ix].id, window, cx);
         cx.notify();
     }
 

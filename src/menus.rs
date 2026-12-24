@@ -42,7 +42,10 @@ actions!(
         CloseRename,
         FindUses,
         FormatFile,
-        ParameterHint
+        ParameterHint,
+        ToggleComment,
+        NextPlace,
+        PreviousPlace
     ]
 );
 
@@ -62,6 +65,9 @@ pub const GO_TO_LINE_CONTEXT: &str = "IdeGoToLine";
 
 /// The key context of the question for a new name, where Esc closes it.
 pub const RENAME_CONTEXT: &str = "IdeRename";
+
+/// The key context of the code while a snippet is filled in, where Tab goes to its next place.
+pub const SNIPPET_CONTEXT: &str = "IdeSnippet";
 
 /// What the menus depend on.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -121,6 +127,13 @@ fn bind_keys(cx: &mut App) {
             ParameterHint,
             None,
         ),
+        KeyBinding::new(if mac { "cmd-/" } else { "ctrl-/" }, ToggleComment, None),
+    ]);
+    // Bound after the editor's own Tab, and for the editor inside the context, so that these come first.
+    let filling = format!("{SNIPPET_CONTEXT} > Input");
+    cx.bind_keys([
+        KeyBinding::new("tab", NextPlace, Some(&filling)),
+        KeyBinding::new("shift-tab", PreviousPlace, Some(&filling)),
     ]);
 }
 
@@ -182,6 +195,7 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
                 MenuItem::action("Paste", input::Paste),
                 MenuItem::action("Select All", input::SelectAll),
                 MenuItem::separator(),
+                MenuItem::action("Comment or Uncomment", ToggleComment),
                 MenuItem::action("Rename…", Rename),
                 MenuItem::action("Quick Fix…", input::ToggleCodeActions),
                 MenuItem::action("Format This File", FormatFile),

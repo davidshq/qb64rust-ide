@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::component::input::{EditorState, InputEvent, Position, RopeExt, TabSize};
+use gpui_kit::component::input::{EditorState, InputEditsEvent, InputEvent, Position, RopeExt, TabSize};
 use gpui_kit::*;
 
 use super::tools::QuickFixes;
@@ -86,6 +86,10 @@ pub struct Tab {
     /// The spans the IDE replaced with the server's edits, each with the cursor before: an Undo gives them back
     /// selected, and the next key would then replace them.
     pub replaced: Vec<(Range<usize>, usize)>,
+    /// The line the user typed in last, from 0, while the cursor is in it. Kept only when lines are tidied.
+    pub typed_line: Option<u32>,
+    /// The lines typed in and left that are still to be tidied.
+    pub untidy: Vec<u32>,
     /// What the server last said about the file, which a quick fix is asked for with.
     pub diagnostics: Vec<lsp_types::Diagnostic>,
     /// The server's errors as you type, as lines for the status line; `None` before its first answer.
@@ -98,7 +102,7 @@ pub struct Tab {
     pub unsaved: Option<String>,
     /// Where it was scrolled to when the session was kept, until it is shown.
     pub scroll: Option<f64>,
-    _changes: [Subscription; 2],
+    _changes: [Subscription; 3],
 }
 
 impl Tab {
@@ -179,16 +183,28 @@ impl Ide {
             window,
             move |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
-                    let before = this.index_of(id).map(|ix| this.tabs[ix].seen.clone());
+                    let before = this
+                        .index_of(id)
+                        .map(|ix| this.tabs[ix].seen.clone())
+                        .unwrap_or_default();
                     if this.text_changed(id, window, cx) {
-                        this.hint_after_typing(id, &before.unwrap_or_default(), cx);
+                        this.typed(id, &before, cx);
+                        this.hint_after_typing(id, &before, cx);
                     }
                 }
+                InputEvent::PressEnter { secondary: false, .. } => this.enter_pressed(id, window, cx),
                 InputEvent::Blur => this.close_hint(cx),
                 _ => {}
             },
         );
-        let moves = cx.observe(&editor, move |this, _, cx| this.hint_follows(id, cx));
+        // It comes before the event above, for one change.
+        let edits = cx.subscribe(&editor, move |this, _, event: &InputEditsEvent, cx| {
+            this.edits_made(id, event, cx)
+        });
+        let moves = cx.observe_in(&editor, window, move |this, _, window, cx| {
+            this.hint_follows(id, cx);
+            this.cursor_moved(id, window, cx);
+        });
         let document = self.client.clone().map(Document::new);
         if let Some(document) = &document {
             document.open(file_uri(&path), format.encoding, text);
@@ -213,13 +229,15 @@ impl Ide {
             started: false,
             declared_line: false,
             replaced: Vec::new(),
+            typed_line: None,
+            untidy: Vec::new(),
             diagnostics: Vec::new(),
             errors: None,
             program: None,
             steps: Vec::new(),
             unsaved: None,
             scroll: None,
-            _changes: [changes, moves],
+            _changes: [changes, edits, moves],
         }
     }
 
@@ -227,8 +245,11 @@ impl Ide {
     /// definition is opened by the window, since it may be in another file.
     fn connect(&self, id: u64, editor: &Entity<EditorState>, document: &Rc<Document>, cx: &mut Context<Self>) {
         let ide = cx.weak_entity();
+        let providers = Rc::new(ServerProviders {
+            document: document.clone(),
+            snippets: self.snippets.clone(),
+        });
         editor.update(cx, |state, cx| {
-            let providers = Rc::new(ServerProviders(document.clone()));
             let lsp = state.lsp_mut();
             lsp.completion_provider = Some(providers.clone());
             lsp.hover_provider = Some(providers.clone());
@@ -304,6 +325,7 @@ impl Ide {
         self.go_to_line = None;
         self.rename = None;
         self.close_hint(cx);
+        self.stop_filling(cx);
         self.order_subs();
         self.tab_scroll.scroll_to_item(ix);
         if let Some(scroll) = self.tabs[ix].scroll.take() {

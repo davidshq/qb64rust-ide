@@ -200,6 +200,11 @@ impl Ide {
         let Some(message) = params.get("message").and_then(Value::as_str) else {
             return;
         };
+        // Tidying was not asked for by a command, so why it was refused is not said.
+        if self.tidying.is_some() {
+            self.tidy_refused = true;
+            return;
+        }
         self.server_said = Some(message.to_string());
         let error = params.get("type").and_then(Value::as_i64) == Some(1);
         let status = if error { Status::Problem } else { Status::Note };
@@ -386,7 +391,7 @@ impl Ide {
 
     /// Makes the changes of the server in the open files, each file as one step of Undo, or none of them. `before` is
     /// the text each file had when the server was asked. Gives the number of files changed.
-    fn make_changes(
+    pub(super) fn make_changes(
         &mut self,
         changes: &Changes,
         before: &Texts,
@@ -418,7 +423,7 @@ impl Ide {
     }
 
     /// Puts a new text into a tab as one step of Undo, with the cursor at its place and the scroll position kept.
-    fn put_text(&mut self, id: u64, new: &Applied, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn put_text(&mut self, id: u64, new: &Applied, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.index_of(id) else { return };
         let old = self.tabs[ix].seen.clone();
         let Some((mut range, inserted)) = edits::difference(&old, &new.text) else {

@@ -7,6 +7,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod comment;
 mod compiler;
 mod edits;
 mod files;
@@ -25,8 +26,11 @@ mod providers;
 mod screenshot_tests;
 mod session;
 mod setup;
+mod snippets;
 #[cfg(test)]
 mod tools_tests;
+#[cfg(test)]
+mod typing_tests;
 #[cfg(test)]
 mod window_tests;
 
