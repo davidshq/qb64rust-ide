@@ -27,8 +27,8 @@ holds a command.
 
 ### Requirement: The Edit menu acts on the code
 
-The Edit menu SHALL hold Undo, Redo, Cut, Copy, Paste, Select All, Comment or Uncomment, Rename, Quick Fix, Format This
-File and Parameter Hint, and each SHALL act on the editor as its key does.
+The Edit menu SHALL hold Undo, Redo, Cut, Copy, Paste, Select All, Expand Selection, Shrink Selection, Comment or
+Uncomment, Rename, Quick Fix, Format This File and Parameter Hint, and each SHALL act on the editor as its key does.
 
 #### Scenario: Undo from the menu
 - **WHEN** the user types `X` in the editor and chooses Undo in the Edit menu
@@ -36,19 +36,23 @@ File and Parameter Hint, and each SHALL act on the editor as its key does.
 
 ### Requirement: The toolbar holds the daily commands
 
-The toolbar SHALL hold Run, New, Open, Save and Help, each with a word on it, and the program's name. A command
-on the toolbar SHALL also be in a menu.
+The toolbar SHALL hold Run, New, Open, Save and Help, each with a word on it, and the program's name, and Stop while a
+program that the IDE started runs. A command on the toolbar SHALL also be in a menu.
 
 #### Scenario: The toolbar at the first start
 - **WHEN** the IDE starts
 - **THEN** the toolbar shows Run, New, Open, Save and Help, and the name "Untitled"
 
+#### Scenario: While a program runs
+- **WHEN** the user presses F5 and the program starts
+- **THEN** the toolbar shows Stop, until the program ends
+
 ### Requirement: Three panels with one job each
 
 Around the code the window SHALL have a right panel for what is read beside the code, a bottom panel for lists
-and the program's output, and a left panel for moving around the program. Help and History SHALL open only on the
-right, as tabs of that panel; Problems, Output and Find Results SHALL open only at the bottom; SUBs SHALL open only on
-the left.
+and the program's output, and a left panel for moving around the program. Help, History and Settings SHALL open only on
+the right, as tabs of that panel, and Settings SHALL be a tab only while it is in front. Problems, Output and Find
+Results SHALL open only at the bottom; SUBs SHALL open only on the left.
 
 #### Scenario: The first start
 - **WHEN** the IDE starts
@@ -62,10 +66,14 @@ the left.
 - **WHEN** History is open on the right and the user presses F1 on `PRINT`
 - **THEN** the right panel shows Help, and its History tab still has the list
 
+#### Scenario: The settings close
+- **WHEN** the settings are open and the user presses F1 on `PRINT`
+- **THEN** the right panel shows Help, and has the tabs Help and History only
+
 ### Requirement: A panel opens when it is used
 
 A panel SHALL open when one of its tabs is first given something to show or is chosen in the View menu. It SHALL
-not open on its own for any other reason.
+not open on its own for any other reason. A build's text alone SHALL not open Output; a program's console SHALL.
 
 #### Scenario: A failed build opens Problems
 - **WHEN** no panel is open and a build fails
@@ -74,6 +82,10 @@ not open on its own for any other reason.
 #### Scenario: A clean build does not open a panel
 - **WHEN** no panel is open and a build succeeds with no warning
 - **THEN** no panel opens
+
+#### Scenario: A console program opens Output
+- **WHEN** no panel is open and the user runs a program with `$CONSOLE:ONLY`
+- **THEN** the bottom panel opens on its Output tab
 
 #### Scenario: Output from the View menu
 - **WHEN** the user chooses Output in the View menu

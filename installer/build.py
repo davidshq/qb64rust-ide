@@ -5,7 +5,8 @@ ISCC.exe into target/installer/out/qb64rust-ide-setup.exe:
 
     stage/qb64rust-ide.exe        cargo build --release of this repo
     stage/qb64rust/...            the top folder of QB64Rust's release zip, renamed
-    stage/reference/entries/...   docs/reference/entries at QB64Rust's tag, by git archive
+    stage/reference/..., stage/guide/...
+                                  the help: these folders of QB64Rust's docs at the tag, by git archive
     toolchain-home/<release>/     the toolchain, unpacked by the release's own
                                   `qb64rust toolchain install --from-zip`, installed as {app}/toolchain
 
@@ -39,7 +40,8 @@ RELEASE_NAME = f"qb64rust-win-x64-{VERSION}.zip"
 RELEASE_URL = f"https://github.com/davidshq/QB64Rust/releases/download/{TAG}/{RELEASE_NAME}"
 OUT = REPO / "target" / "installer"
 SCRIPT = REPO / "installer" / "qb64rust-ide.iss"
-REFERENCE = "docs/reference/entries"
+DOCS = "docs"
+HELP = ("reference", "guide")
 
 
 def toolchain_url(source: str) -> str:
@@ -86,20 +88,20 @@ def stage_release(release_zip: Path, stage: Path) -> Path:
     return target
 
 
-def stage_reference(tar_bytes: bytes, stage: Path) -> Path:
-    """Unpacks the reference's pages from a `git archive` tar into stage/reference/entries/ and returns it."""
-    target = stage / "reference" / "entries"
-    prefix = REFERENCE + "/"
+def stage_help(tar_bytes: bytes, stage: Path) -> list[Path]:
+    """Unpacks the help from a `git archive` tar into stage/reference/ and stage/guide/, and returns the two folders.
+    They stay beside each other, as in QB64Rust's docs, because their pages link to each other."""
     with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as tar:
         for member in tar.getmembers():
-            if not member.isfile() or not member.name.startswith(prefix):
+            name = member.name.removeprefix(DOCS + "/")
+            if not member.isfile() or name == member.name or name.split("/", 1)[0] not in HELP:
                 continue
-            dest = target / member.name.removeprefix(prefix)
+            dest = stage / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             source = tar.extractfile(member)
             assert source is not None
             dest.write_bytes(source.read())
-    return target
+    return [stage / name for name in HELP]
 
 
 def folder_bytes(folder: Path) -> int:
@@ -171,9 +173,10 @@ def main() -> int:
     shutil.copy2(REPO / "target" / "release" / "qb64rust-ide.exe", stage / "qb64rust-ide.exe")
     compiler_folder = stage_release(release_zip, stage)
     tar = subprocess.run(
-        ["git", "-C", str(QB64RUST), "archive", "--format=tar", TAG, REFERENCE], capture_output=True, check=True
+        ["git", "-C", str(QB64RUST), "archive", "--format=tar", TAG, *(f"{DOCS}/{name}" for name in HELP)],
+        capture_output=True, check=True,
     ).stdout
-    pages = stage_reference(tar, stage)
+    help_folders = stage_help(tar, stage)
 
     toolchain = unpack_toolchain(compiler_folder / "qb64rust.exe", toolchain_zip, OUT / "toolchain-home")
     if (compiler_folder / "libqb" / "build").exists():
@@ -189,8 +192,8 @@ def main() -> int:
         "qb64rust": TAG,
         "ide_exe_bytes": (stage / "qb64rust-ide.exe").stat().st_size,
         "compiler_folder_bytes": folder_bytes(compiler_folder),
-        "reference_bytes": folder_bytes(pages),
-        "reference_pages": sum(1 for p in pages.rglob("*") if p.is_file()),
+        "help_bytes": sum(folder_bytes(folder) for folder in help_folders),
+        "help_files": sum(1 for folder in help_folders for p in folder.rglob("*") if p.is_file()),
         "toolchain_zip_bytes": toolchain_zip.stat().st_size,
         "toolchain_unpacked_bytes": folder_bytes(toolchain),
         "installer_bytes": installer.stat().st_size,

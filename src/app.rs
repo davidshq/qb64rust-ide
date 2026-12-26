@@ -1,6 +1,7 @@
-//! The window's state and its commands: the server, builds, help, the panels and the places the user goes to. The
-//! open files are in `tabs.rs`, reading and writing them in `saving.rs`, the tools that rest on the language server in
-//! `tools.rs`, help while typing in `typing.rs`, and how it is drawn in `layout.rs`.
+//! The window's state and its commands: the server, the panels and the places the user goes to. The open files are in
+//! `tabs.rs`, reading and writing them in `saving.rs`, building and running in `running.rs`, the tools that rest on the
+//! language server in `tools.rs`, help while typing in `typing.rs`, the Help tab in `help.rs`, and how the rest is drawn
+//! in `layout.rs`.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -8,29 +9,39 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::component::highlighter::Diagnostic;
-use gpui_kit::component::input::{InputEvent, InputState, RopeExt};
+use gpui_kit::component::input::{InputEvent, InputState, RopeExt, TextareaState};
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::*;
 use serde_json::Value;
 
-use crate::compiler::{self, Message, Severity};
-use crate::files::{Encoding, name_of, same_path};
+use crate::book::Book;
+use crate::compiler::{self, Message};
+use crate::files::{Encoding, same_path};
 use crate::history::History;
 use crate::lsp_client::{LspClient, path_of};
-use crate::menus::{
-    About, CloseGoToLine, Exit, GoBack, GoForward, GoToLine, MenuState, RunProgram, ShowHelp, ShowOutput, ShowProblems,
-};
+use crate::menus::{CloseGoToLine, Exit, GoBack, GoForward, GoToLine, MenuState, ShowOutput, ShowProblems};
 use crate::places::{Place, Places};
+use crate::program::ConsoleText;
+use crate::run_options::RunOptions;
 use crate::session::{Closed, Recent, Restored, Session, WindowPlace};
+use crate::settings::Settings;
 use crate::setup::Setup;
 use crate::snippets::{Session as Filling, Snippets};
 
 // Child modules, so that they reach the window's state without making it public.
+#[path = "help.rs"]
+mod help;
 #[path = "layout.rs"]
 mod layout;
+#[path = "running.rs"]
+mod running;
 #[path = "saving.rs"]
 mod saving;
+#[path = "selecting.rs"]
+mod selecting;
+#[path = "settings_form.rs"]
+mod settings_form;
 #[path = "tabs.rs"]
 mod tabs;
 #[path = "tools.rs"]
@@ -38,7 +49,10 @@ mod tools;
 #[path = "typing.rs"]
 mod typing;
 
+use help::Help;
+use running::{ArgumentsQuestion, Goal, Running};
 use saving::Versions;
+use settings_form::SettingsForm;
 use tabs::{Jump, Tab};
 use tools::{Hint, RenameQuestion, Sub, Uses};
 
@@ -66,14 +80,6 @@ pub enum Status {
     Problem(String),
 }
 
-/// A page of the language reference shown beside the code.
-pub struct HelpPage {
-    /// The word it is about.
-    pub title: SharedString,
-    /// Its text, Markdown.
-    pub text: SharedString,
-}
-
 /// The three panels around the code, each with one job (study 01 §5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -88,21 +94,24 @@ pub enum Panel {
 /// The tabs of the right panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RightTab {
-    /// A page of the language reference, or About.
+    /// A page of the help, or About.
     Help,
     /// The versions of the file in front.
     History,
+    /// The IDE's own settings.
+    Settings,
 }
 
 impl RightTab {
     /// The tabs in the order they are drawn.
-    pub const ALL: [RightTab; 2] = [RightTab::Help, RightTab::History];
+    pub const ALL: [RightTab; 3] = [RightTab::Help, RightTab::History, RightTab::Settings];
 
     /// The tab's name.
     pub fn name(self) -> &'static str {
         match self {
             RightTab::Help => "Help",
             RightTab::History => "History",
+            RightTab::Settings => "Settings",
         }
     }
 }
@@ -198,8 +207,8 @@ pub struct Ide {
     snippets: Rc<Snippets>,
     /// The snippet whose places are being filled in, and the number of its tab.
     filling: Option<(u64, Filling)>,
-    /// Whether each line is tidied when the cursor leaves it, as `settings.json` says.
-    tidies: bool,
+    settings: Settings,
+    form: SettingsForm,
     /// The question for tidy lines under way.
     tidying: Option<Task<()>>,
     /// Whether the server has refused it since its last report of errors: its answer is empty then, as for lines that
@@ -228,10 +237,32 @@ pub struct Ide {
     /// The last build's messages.
     messages: Vec<Message>,
     /// Everything the last build printed; `None` before the first build.
-    build_output: Option<SharedString>,
+    build_output: Option<String>,
+    /// The Output tab: the build's text, then the text of the program's console.
+    output: Entity<TextareaState>,
+    /// The text it shows.
+    output_shown: String,
+    /// Whether it follows its end, as found at the first change since it was last drawn. Until it is drawn again, what
+    /// is in sight is not known.
+    output_follows: Option<bool>,
+    /// Where a line for the program is typed.
+    program_input: Entity<InputState>,
+    /// The number of the program whose console it shows, or showed last, and the console's text.
+    console: Option<(u64, ConsoleText)>,
+    /// What the strings of the program of the last build hold.
+    strings: Encoding,
+    /// What the last build was for.
+    goal: Goal,
+    /// The programs that were started and run still, the last started at the end.
+    programs: Vec<Running>,
+    /// The number of the next one.
+    next_program: u64,
+    /// The command line and the like of each program.
+    run_options: RunOptions,
+    arguments: Option<ArgumentsQuestion>,
     /// The program the last build was of, whose folder the messages' files are named from.
     built: Option<PathBuf>,
-    help: Option<HelpPage>,
+    help: Help,
     _subscriptions: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
@@ -245,9 +276,9 @@ impl Ide {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (history, mut problems) = History::open(&setup.data);
-        let (tidies, wrong) = typing::tidies_lines(&setup.data);
-        problems.extend(wrong);
+        let (settings, mut problems) = Settings::open(&setup.data);
+        crate::look::apply(&settings, window.appearance(), cx);
+        let history = History::new(&setup.data, settings.history);
         let recent = Recent::new(&setup.data);
         let menus = MenuState::default();
         crate::menus::set_menus(&menus, cx);
@@ -261,6 +292,16 @@ impl Ide {
                 _ => {}
             },
         );
+        let output = cx.new(|cx| TextareaState::new(window, cx).placeholder("No build has run yet."));
+        let program_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Type a line for the program, then Enter"));
+        let line_typed = cx.subscribe_in(&program_input, window, |this, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.type_to_program(window, cx);
+            }
+        });
+        let run_options = RunOptions::new(&setup.data);
+        let help = Help::new(Book::of(setup.reference.as_deref()), window, cx);
         let mut ide = Self {
             menu_bar: AppMenuBar::new(cx),
             columns: cx.new(|_| ResizableState::default()),
@@ -295,7 +336,8 @@ impl Ide {
             closing: 0,
             snippets: Rc::default(),
             filling: None,
-            tidies,
+            form: SettingsForm::new(&settings, window, cx),
+            settings,
             tidying: None,
             tidy_refused: false,
             undoing: None,
@@ -314,8 +356,19 @@ impl Ide {
             status: Status::Ready,
             messages: Vec::new(),
             build_output: None,
+            output,
+            output_shown: String::new(),
+            output_follows: None,
+            program_input,
+            console: None,
+            strings: Encoding::Cp437,
+            goal: Goal::Run,
+            programs: Vec::new(),
+            next_program: 1,
+            run_options,
+            arguments: None,
             built: None,
-            help: None,
+            help,
             _subscriptions: Vec::new(),
             _tasks: Vec::new(),
         };
@@ -342,11 +395,13 @@ impl Ide {
         ide.front = front.min(ide.tabs.len() - 1);
         ide._subscriptions = vec![
             filtered,
+            line_typed,
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.look_at_disks(window, cx);
                 }
             }),
+            cx.observe_window_appearance(window, |this, window, cx| this.system_look_changed(window, cx)),
             cx.observe_window_bounds(window, |this, window, cx| {
                 this.note_window(window);
                 this.keep_soon(cx);
@@ -480,172 +535,10 @@ impl Ide {
         cx.notify();
     }
 
-    /// The program that Run builds: the one the file in front belongs to, or the file itself. The error is why there
-    /// is none (design D2).
-    fn program_to_run(&self) -> Result<PathBuf, String> {
-        let tab = self.tab();
-        if let Some(program) = &tab.program {
-            return Ok(program.clone());
-        }
-        let is_program = tab.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bas"));
-        if is_program || !tab.named {
-            return Ok(tab.path.clone());
-        }
-        Err(format!(
-            "No program is known to include {}, so there is nothing to run",
-            tab.name()
-        ))
-    }
-
-    /// The name of the program that Run builds, when it is not the file in front.
-    fn other_program(&self) -> Option<String> {
-        let program = self.program_to_run().ok()?;
-        (!same_path(&program, &self.tab().path)).then(|| name_of(&program))
-    }
-
-    /// F5: saves the changed files of the program that the file in front belongs to, builds it and starts it. A
-    /// program never saved is built from its temporary file.
-    fn run_program(&mut self, _: &RunProgram, window: &mut Window, cx: &mut Context<Self>) {
-        if self.building {
-            return;
-        }
-        let source = match self.program_to_run() {
-            Ok(source) => source,
-            Err(why) => {
-                self.say(Status::Problem(why), cx);
-                return;
-            }
-        };
-        let of_program = |tab: &Tab| {
-            let program = tab.program.as_deref().unwrap_or(&tab.path);
-            same_path(&tab.path, &source) || same_path(program, &source)
-        };
-        let to_save: Vec<u64> = self
-            .tabs
-            .iter()
-            .filter(|tab| of_program(tab) && (tab.changed() || !tab.named))
-            .map(|tab| tab.id)
-            .collect();
-        if !to_save.into_iter().all(|id| self.write(id, window, cx)) {
-            return;
-        }
-        self.built = Some(source.clone());
-        let Some(compiler) = self.setup.compiler.clone() else {
-            // The key still runs while the menu item and the button wait; say why nothing builds.
-            self.status = no_compiler();
-            cx.notify();
-            return;
-        };
-        self.building = true;
-        self.status = Status::Building;
-        self.messages.clear();
-        cx.notify();
-        let toolchain = self.setup.toolchain.clone();
-        let build = cx.background_spawn(async move { compiler::build(&compiler, toolchain.as_deref(), &source) });
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let built = build.await;
-            let _ = this.update(cx, |this, cx| this.finish_build(built, cx));
-        }));
-    }
-
-    /// Shows a build's result, and starts the program when it built.
-    pub(crate) fn finish_build(&mut self, built: compiler::Built, cx: &mut Context<Self>) {
-        self.building = false;
-        self.messages = built.messages;
-        self.build_output = Some(built.output.into());
-        if !self.messages.is_empty() {
-            self.show_bottom(BottomTab::Problems, cx);
-        }
-        self.status = match (
-            &built.executable,
-            self.messages.iter().find(|m| m.severity == Severity::Error),
-        ) {
-            (_, Some(error)) => Status::Error(status_label(error, self.is_in_front(error))),
-            (Some(exe), None) => match compiler::run(exe) {
-                Ok(child) => {
-                    let name = exe
-                        .file_name()
-                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                    self.watch_program(child, name.clone(), cx);
-                    Status::Running(name)
-                }
-                Err(error) => Status::Problem(format!("The program did not start: {error}")),
-            },
-            (None, None) => Status::Problem("The build gave no program".into()),
-        };
-        cx.notify();
-    }
-
-    /// Waits in the background for a started program to end, then says so in the status line.
-    fn watch_program(&mut self, mut child: std::process::Child, name: String, cx: &mut Context<Self>) {
-        let waited = cx.background_spawn(async move { child.wait() });
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let line = match waited.await {
-                Ok(code) if code.success() => format!("{name} ended"),
-                Ok(code) => match code.code() {
-                    Some(number) => format!("{name} ended with exit code {number}"),
-                    None => format!("{name} ended"),
-                },
-                Err(error) => format!("{name}: {error}"),
-            };
-            let _ = this.update(cx, |this, cx| {
-                if matches!(this.status, Status::Running(_)) {
-                    this.status = Status::Ended(line);
-                    cx.notify();
-                }
-            });
-        }));
-    }
-
     /// Says in the status line that a file dialog failed.
     fn dialog_failed(&mut self, error: &str, cx: &mut Context<Self>) {
         self.status = Status::Problem(format!("The file dialog failed: {error}"));
         cx.notify();
-    }
-
-    /// F1: the reference page of the word under the cursor, beside the code.
-    fn show_help(&mut self, _: &ShowHelp, _window: &mut Window, cx: &mut Context<Self>) {
-        self.open_right(RightTab::Help, cx);
-        let Some(document) = self.tab().document.clone() else {
-            // The server names the page of a word; without it, say why there is no page rather than nothing.
-            let why = match &self.setup.compiler {
-                None => format!(
-                    "qb64rust was not found: put it on PATH, or name it in the variable `{}`.",
-                    compiler::COMPILER_VARIABLE
-                ),
-                Some(_) => "The language server did not start; the status line says why.".to_string(),
-            };
-            self.help = Some(HelpPage {
-                title: "Help".into(),
-                text: format!("Help finds a word's page through QB64Rust's language server. {why}").into(),
-            });
-            cx.notify();
-            return;
-        };
-        let (text, offset) = {
-            let state = self.tab().editor.read(cx);
-            (state.text().clone(), state.cursor())
-        };
-        let word = text.word_at(offset);
-        let answer = document.ask("qb64rust/helpPage", &text, offset);
-        let reference = self.setup.reference.clone();
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let url = match answer.recv().await {
-                Ok(Ok(value)) => value.get("url").and_then(Value::as_str).map(str::to_string),
-                _ => None,
-            };
-            let page = match url {
-                Some(url) => read_page(reference.as_deref(), &url).unwrap_or_else(|| format!("See {url}")),
-                None => format!("No page of the reference is about `{word}`."),
-            };
-            let _ = this.update(cx, |this, cx| {
-                this.help = Some(HelpPage {
-                    title: word.to_uppercase().into(),
-                    text: page.into(),
-                });
-                cx.notify();
-            });
-        }));
     }
 
     /// File, Exit: close the IDE, as the window's close button does. The language server stops when its client
@@ -655,23 +548,6 @@ impl Ide {
             window.remove_window();
             cx.quit();
         }
-    }
-
-    /// Help, About: the IDE's version and the compiler it uses, beside the code.
-    fn about(&mut self, _: &About, _window: &mut Window, cx: &mut Context<Self>) {
-        let compiler = match &self.setup.compiler {
-            Some(path) => format!("The compiler is `{}`.", path.display()),
-            None => format!(
-                "No compiler was found: put `qb64rust` on PATH, or name it in the variable `{}`.",
-                compiler::COMPILER_VARIABLE
-            ),
-        };
-        self.help = Some(HelpPage {
-            title: "About".into(),
-            text: format!("# QB64Rust IDE\n\nVersion {}.\n\n{compiler}", env!("CARGO_PKG_VERSION")).into(),
-        });
-        self.open_right(RightTab::Help, cx);
-        cx.notify();
     }
 
     /// Whether a panel is open.
@@ -814,6 +690,7 @@ impl Ide {
             _ => {}
         });
         self.rename = None;
+        self.arguments = None;
         self.go_to_line = Some(LineQuestion {
             input,
             wrong: false,
@@ -854,6 +731,8 @@ impl Ide {
     fn refresh_menus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = MenuState {
             can_run: self.setup.compiler.is_some(),
+            running: !self.programs.is_empty(),
+            own_console: self.options_to_run().own_window,
             recent: self.recent_files.clone(),
             can_reopen: !self.closed.is_empty(),
             can_read_again: self.can_read_again(),
@@ -885,10 +764,42 @@ impl Ide {
         self.setup.compiler = Some(compiler);
     }
 
+    /// Gives the window the help in `entries`, for its tests.
+    #[cfg(test)]
+    pub(crate) fn set_reference(&mut self, entries: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.help = Help::new(Book::of(Some(entries)), window, cx);
+    }
+
+    /// What the strings of the program of the last build hold, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn strings(&self) -> Encoding {
+        self.strings
+    }
+
     /// The program of the last build, for the window's tests.
     #[cfg(test)]
     pub(crate) fn built(&self) -> Option<&Path> {
         self.built.as_deref()
+    }
+
+    /// The text of the Output tab, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn output_text(&self, cx: &App) -> String {
+        let shown = self.output.read(cx).value().to_string();
+        assert_eq!(shown, self.output_shown);
+        shown
+    }
+
+    /// The text area of the Output tab, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn output_area(&self) -> Entity<TextareaState> {
+        self.output.clone()
+    }
+
+    /// The box under the Output tab, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn program_box(&self) -> Entity<InputState> {
+        self.program_input.clone()
     }
 
     /// The index of the tab in front, for the window's tests.
@@ -922,19 +833,6 @@ impl Ide {
     fn encoding(&self) -> Encoding {
         self.tab().format.encoding
     }
-}
-
-/// The page of the reference that `url` names, read from the folder of pages, without the source comments
-/// that the reference keeps under each rule.
-fn read_page(reference: Option<&Path>, url: &str) -> Option<String> {
-    let name = url.trim_end_matches('/').rsplit('/').next()?;
-    let text = std::fs::read_to_string(reference?.join(format!("{name}.md"))).ok()?;
-    Some(
-        text.lines()
-            .filter(|line| !line.trim_start().starts_with("<!--"))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
 }
 
 /// A file's name without its folder.
@@ -972,18 +870,8 @@ fn no_compiler() -> Status {
 #[cfg(test)]
 mod tests {
     // Named, not `super::*`: that would bring in gpui's own `test` macro in place of Rust's.
-    use super::{read_page, short_name, status_label};
+    use super::{short_name, status_label};
     use crate::compiler::{Message, Severity};
-
-    #[test]
-    fn a_page_is_read_without_its_source_comments() {
-        let folder = std::env::temp_dir().join(format!("qb64rust-ide-test-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("print.md"), "# PRINT\n<!-- src: x -->\nWrites text.\n").unwrap();
-        let page = read_page(Some(&folder), "https://example.org/docs/reference/print/");
-        let _ = std::fs::remove_dir_all(&folder);
-        assert_eq!(page.as_deref(), Some("# PRINT\nWrites text."));
-    }
 
     /// A message of the file in front gives its line alone; one of another file, such as a C++ header, names it, so
     /// that its line is not taken for a line of the code shown.

@@ -3,7 +3,6 @@
 //! come from the language server.
 
 use std::ops::Range;
-use std::path::Path;
 
 use gpui_kit::component::input::{InputEdit, InputEditsEvent};
 use gpui_kit::*;
@@ -13,7 +12,6 @@ use serde_json::{Value, json};
 use super::Ide;
 use crate::comment;
 use crate::edits::{self, Applied};
-use crate::history::SETTINGS_FILE;
 use crate::menus::{NextPlace, PreviousPlace, ToggleComment};
 use crate::providers::answer;
 use crate::snippets::{Session, Snippet};
@@ -21,21 +19,6 @@ use crate::snippets::{Session, Snippet};
 /// How the editor indents, as the server is told it.
 fn layout_options() -> Value {
     json!({ "tabSize": 4, "insertSpaces": true })
-}
-
-/// Whether `settings.json` in the IDE's data folder turns on tidying each line, and what is wrong with that setting. A
-/// file that cannot be read is the history's to report, which reads it too.
-pub fn tidies_lines(data: &Path) -> (bool, Option<String>) {
-    let text = std::fs::read_to_string(data.join(SETTINGS_FILE)).unwrap_or_default();
-    let settings: Value = serde_json::from_str(&text).unwrap_or_default();
-    match &settings["typing"]["tidy_lines"] {
-        Value::Null => (false, None),
-        Value::Bool(on) => (*on, None),
-        other => {
-            let why = format!("{SETTINGS_FILE}: `tidy_lines` must be true or false, not {other}; its default is used");
-            (false, Some(why))
-        }
-    }
 }
 
 /// Where the line `line` is after an edit; `None` when the edit joined it to the line before.
@@ -186,7 +169,7 @@ impl Ide {
     /// Notes the added line `line` as one to tidy, like those the user typed. It waits for the edit that added it to be
     /// taken in, which would move the line.
     fn note_closing_line(&mut self, id: u64, line: u32, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.tidies {
+        if !self.settings.tidy_lines {
             return;
         }
         cx.defer_in(window, move |this, _, _| {
@@ -266,7 +249,7 @@ impl Ide {
     /// not noted: tidying it would take away what they gave back, and Redo with it.
     pub(super) fn typed(&mut self, id: u64, before: &SharedString, cx: &mut Context<Self>) {
         let undone = self.undoing.take().is_some_and(|text| text == *before);
-        let Some(ix) = self.index_of(id).filter(|_| self.tidies) else {
+        let Some(ix) = self.index_of(id).filter(|_| self.settings.tidy_lines) else {
             return;
         };
         let tab = &mut self.tabs[ix];
@@ -298,7 +281,7 @@ impl Ide {
         {
             self.stop_filling(cx);
         }
-        if !self.tidies {
+        if !self.settings.tidy_lines {
             return;
         }
         let tab = &mut self.tabs[ix];

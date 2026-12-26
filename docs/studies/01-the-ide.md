@@ -240,18 +240,18 @@ part is a window over it. The step is §8's.
 | Area | Features | Have | Step |
 |---|---|---|---|
 | **Editing** | Undo, find and replace, folding, several cursors | The editor component | Built |
-| | Colors, errors as typed, completion, hover, go to definition | `qb64rust lsp` | Built, colors by a stand-in |
+| | Colors, errors as typed, completion, hover, go to definition | `qb64rust lsp` | Built |
 | | Rename, find all uses, the parameter hint, quick fixes, format | `qb64rust lsp`, the formatter | Built |
 | | Tidy each line (off by default), comment and uncomment | The formatter | Built |
 | | The closing line of a block added (`END SUB`, `NEXT`), and code snippets (§5a) | `textDocument/onTypeFormatting`, `qb64rust/snippets` | Built |
-| | Expand the selection to the enclosing block (`IF … END IF`, `SUB … END SUB`) on one key, and shrink it back (§6a) | `textDocument/selectionRange`, which `qb64rust lsp` does not answer yet | 1 |
+| | Expand the selection to the enclosing block (`IF … END IF`, `SUB … END SUB`) on one key, and shrink it back (§6a) | `textDocument/selectionRange` | Built |
 | | Tabs, go back and forward, go to line | | Built |
 | | Code page 437 and UTF-8 files, and converting between them | `qb64rust/documentEncoding`, `qb64rust/declaredEncoding` | Built |
 | | Split editor, bookmarks | | 4, 6 |
 | **Moving around** | The SUBs list of the whole program | `workspace/symbol` | Built |
 | | The folder's files, recent programs, find in files, the command list | | 4 (recent: built) |
-| **Running** | Run, build only, check without building, the command line, the Output panel | `qb64rust` | Run built; the rest 1 |
-| | A scratch program: code that runs without being saved as a file or a project (§6a) | `qb64rust` on a temporary file | 1 |
+| **Running** | Run, build only, check without building, the command line, the Output panel | `qb64rust` | Built |
+| | A scratch program: code that runs without being saved as a file or a project (§6a) | `qb64rust` | Built |
 | | Run in the browser | `qb64rust --target wasm`, `qb64rust serve` | 4 |
 | | How often each line ran, shown in the margin (§5a) | `qb64rust --coverage` | 6 |
 | | A report of the time per SUB (Knuth's request of every compiler) | Not built in QB64Rust | Later |
@@ -260,11 +260,11 @@ part is a window over it. The step is §8's.
 | | Changing the code of a running program (§5a) | Not built. A program is compiled through C++, so this needs a study | Later |
 | **Testing** | The list of tests, run all or one, the failed line, step through a test | `qb64rust test` | 5 |
 | **Help and learning** | The word's page beside the code | The reference's pages | Built |
-| | Where each word comes from, in hover and completion: QuickBASIC 4.5, QB64pe or QB64Rust (§6a) | Not recorded per word. QB64's words start with `_`, and QB64Rust's own are behind `$EXTENSIONS` | 1 |
-| | Contents, index and search of the whole reference; the tutorial; the cookbook; the topic guides | `..\QB64Rust\docs\reference`, `docs\guide` | 1 |
-| | Examples to open; "Run this example" and "Put it in my program" on a help page | The reference's examples with recorded output | 1 |
+| | Where each word comes from, in hover and completion: QuickBASIC 4.5, QB64pe or QB64Rust (§6a) | `qb64rust lsp`, from QB64Rust's `tools\reference\words.toml` | Built |
+| | Contents, index and search of the whole reference; the tutorial; the cookbook; the topic guides | `..\QB64Rust\docs\reference`, `docs\guide` | Built |
+| | Examples to open; "Run this example" and "Put it in my program" on a help page | The reference's examples with recorded output | Built |
 | **Projects** | New project, the program's settings as a form, choose the program, clean the build files | `qb64rust init`, `qb64rust.toml` | 4 |
-| **The IDE's own** | Theme, font size, key sets and changing a key, the session restored at the next start | | 1 (keys: 4) |
+| **The IDE's own** | Theme, font size, key sets and changing a key, the session restored at the next start | | Built (keys: 4) |
 | | Work is never lost: closing never asks to save, and unsaved changes come back at the next start (§6a) | | Built |
 | | A local history: each saved version of each file, kept by the IDE without Git, to compare and restore (§6a) | | Built |
 | **Small tools** | The ASCII chart and key codes, the color mixer, a calculator for BASIC expressions, hearing a `PLAY` string and seeing a `DRAW` string, line-number tools, export as HTML, print, the generated C++, converting a QuickBASIC 4.5 binary file | QB64pe's IDE has the first four. `qb64rust --dump cpp` | 6 |
@@ -298,21 +298,19 @@ to avoid.
 
 ## 7. What it is today
 
-The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, and five changes of step 1,
-`window-frame`, `installer-trial`, `files-and-session`, `code-tools` and `typing-aids`. `README.md` lists what it does; the specs are in `openspec\specs\`.
+The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, and the eight changes of step 1
+(§8). `README.md` lists what it does; the specs are in `openspec\specs\`.
 
 - **Built:** the rows marked "Built" in §6. A menu bar (File, Edit, Search, View, Run, Help) and a toolbar of
-  five buttons. The three panels of §5: SUBs on the left; Help and History as tabs on the right; Problems, Output and
+  five buttons. The three panels of §5: SUBs on the left; Help, History and Settings as tabs on the right; Problems, Output and
   Find Results as tabs at the bottom. Save As, Save All, Exit, and Ctrl+F5.
 - **Measured on Windows:** the exe is 28.4 MiB. The window appears in about 350 ms. Typing at the end of a
   5,085-line program is no slower than in a one-line program. With 20 files of 2,000 lines open at the last
   close, a debug build answers its first command 0.7 s after the start, against 0.4 to 0.5 s with one file
   (2026-12-23).
-- **Size:** 13,027 lines of Rust in 27 files, tests included (2026-12-23).
-- **A stand-in, against rule 8:** the colors come from a keyword list of ours in `src\highlight.rs`, because
-  the server does not answer `textDocument/semanticTokens` yet.
-- **Tests:** 258, of which 162 drive the whole window headless (`src\window_tests.rs`, `src\files_tests.rs`,
-  `src\tools_tests.rs` and `src\typing_tests.rs`), with no `qb64rust` and no file dialog, and one draws it to a picture through wgpu
+- **Size:** 17,103 lines of Rust in 39 files, tests included (2026-12-26).
+- **Tests:** 315, of which 198 drive the whole window headless (seven files `src\*_tests.rs`, which `README.md`
+  names), with no `qb64rust` and no file dialog, and one draws it to a picture through wgpu
   (`src\screenshot_tests.rs`). The real server and the file dialogs are still checked by hand.
 - **A rough installer, measured** (the change `installer-trial`, 2026-12-21; `installer\README.md`). Inno
   Setup 7 builds it, for one user and with no administrator prompt, into `%LOCALAPPDATA%\Programs\QB64RustIDE`,
@@ -351,12 +349,12 @@ After step 5 we try the day's work of §3.
 | 3 | `files-and-session` | Tabs, go back and forward, go to line, recent programs, the session restored, work never lost, the local history, code page 437 and converting. Done |
 | 4 | `code-tools` | What rests on the language server: the SUBs list in the left panel, rename, find all uses, the parameter hint, quick fixes, format. Done |
 | 5 | `typing-aids` | Tidying each line, comment and uncomment, the closing line of a block, snippets. Done |
-| 6 | `run-commands` | Build only, check without building, the command line, the program's console output and input in the Output tab, the scratch program |
-| 7 | `help-and-learning` | The reference's contents, index and search, the tutorial, the cookbook, the topic guides, examples that run and go into the program, where each word comes from |
-| 8 | `look-and-settings` | The light, dark and classic blue themes, font size, the IDE's own settings, expanding the selection |
+| 6 | `run-commands` | Build only, check without building, the command line, the program's console output and input in the Output tab, the scratch program. Done |
+| 7 | `help-and-learning` | The reference's contents, index and search, the tutorial, the cookbook, the topic guides, examples that run and go into the program, where each word comes from. Done |
+| 8 | `look-and-settings` | The light, dark and classic blue themes, font size, the IDE's own settings, expanding the selection. Done |
 
-Changes 7 and 8 need answers from QB64Rust first (§9). The stand-in colors go when QB64Rust answers
-`textDocument/semanticTokens`.
+Changes 7 and 8 rest on answers of QB64Rust's language server that are newer than its release 0.10.0. The installer
+needs a release that has them.
 
 **What stays after the writing:** the user's time to look at each screen, likely twice; a build and a test
 run of the IDE at each release; gpui and `gpui-component` to keep current, while gpui is still before 1.0;
@@ -367,18 +365,14 @@ year and is the user's to buy; the price was not checked.
 
 ## 9. What QB64Rust supplies
 
-The IDE asks; QB64Rust answers (rule 8). Each of these is work in QB64Rust, recorded there in
+The IDE asks; QB64Rust answers (rule 8). Each of these is work still to do in QB64Rust, recorded there in
 `docs\studies\73-ide.md`:
 
-- `textDocument/semanticTokens`, so that `src\highlight.rs` can go.
-- The examples, the tutorial and the cookbook as lists with titles and topics, to ship in the installer.
 - Messages in plain words for the commonest mistakes.
 - A release that the installer can take the compiler and the toolchain from.
 - A report of where a program's time goes.
-- `textDocument/selectionRange`, for expanding the selection to the enclosing block (§6a).
 - An evaluator of BASIC expressions and assignments in `qb64rust dap`, for the Immediate tab and Watch
   (§5a item 3), before step 3 ends.
-- Where each word comes from (QuickBASIC 4.5, QB64pe or QB64Rust), for hover and completion (§6a).
 - The results of `qb64rust test` as they happen, for the Tests panel. `--format json` exists; whether it
   reports each test as it ends was not checked.
 

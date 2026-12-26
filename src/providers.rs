@@ -44,6 +44,11 @@ impl Document {
         })
     }
 
+    /// The server.
+    pub fn client(&self) -> &LspClient {
+        &self.client
+    }
+
     /// The document's address.
     pub fn uri(&self) -> String {
         self.uri.borrow().clone()
@@ -319,12 +324,15 @@ impl DefinitionProvider for ServerProviders {
     }
 }
 
-/// The colors of BASIC, from this program's own tokens until the server gives them (`highlight`).
-pub struct LocalColors;
+/// The colors of the code: what the server says that each word is.
+pub struct ServerColors {
+    /// The document.
+    pub document: Rc<Document>,
+}
 
-impl DocumentRangeSemanticTokensProvider for LocalColors {
+impl DocumentRangeSemanticTokensProvider for ServerColors {
     fn legend(&self) -> SemanticTokensLegend {
-        highlight::legend()
+        highlight::legend(&self.document.client.token_types)
     }
 
     fn semantic_tokens(
@@ -334,8 +342,13 @@ impl DocumentRangeSemanticTokensProvider for LocalColors {
         _window: &mut Window,
         cx: &mut App,
     ) -> Task<Result<SemanticTokens>> {
-        let text = text.to_string();
-        cx.background_spawn(async move { Ok(highlight::semantic_tokens(&text)) })
+        // The editor asks for the whole text each time, so the range says nothing.
+        let method = "textDocument/semanticTokens/full";
+        let waiting = self.document.ask_about(method, &text.to_string(), json!({}));
+        cx.background_spawn(async move {
+            let tokens: Option<SemanticTokens> = answer(waiting).await?;
+            Ok(tokens.unwrap_or_default())
+        })
     }
 }
 

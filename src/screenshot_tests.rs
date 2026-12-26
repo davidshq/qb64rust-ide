@@ -186,7 +186,7 @@ fn a_failed_build_draws_its_problem_from_the_left_of_the_bottom_panel() {
         severity: Severity::Error,
         text: "expected an expression".into(),
     };
-    cx.update(|cx| {
+    cx.update_window(window, |_, window, cx| {
         ide.update(cx, |ide, cx| {
             ide.finish_build(
                 Built {
@@ -194,10 +194,12 @@ fn a_failed_build_draws_its_problem_from_the_left_of_the_bottom_panel() {
                     messages: vec![message],
                     output: "program.bas:3:7: error: expected an expression\n".into(),
                 },
+                window,
                 cx,
             )
         })
-    });
+    })
+    .unwrap();
     cx.run_until_parked();
 
     let panel = bounds(&mut cx, window, "bottom-panel");

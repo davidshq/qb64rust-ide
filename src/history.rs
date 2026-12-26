@@ -10,9 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::files::{Encoding, hash, name_of, path_key, write_whole};
-
-/// The settings file in the IDE's data folder.
-pub const SETTINGS_FILE: &str = "settings.json";
+use crate::settings::refused;
 
 /// What the history keeps of each file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,32 +43,15 @@ impl Limits {
         self.every_version_days == 0 && self.days == 0
     }
 
-    /// The limits in the text of `settings.json`, and what is wrong in it. A setting that is wrong counts as not
-    /// given.
-    pub fn read(text: &str) -> (Self, Vec<String>) {
+    /// The limits in the part `history` of `settings.json`; what is wrong in it is added to `wrong`. A setting that is wrong
+    /// counts as not given.
+    pub fn read(history: &Value, wrong: &mut Vec<String>) -> Self {
         let mut limits = Self::default();
-        let settings: Value = match serde_json::from_str(text) {
-            Ok(settings) => settings,
-            Err(error) => {
-                return (
-                    limits,
-                    vec![format!(
-                        "{SETTINGS_FILE} could not be read ({error}); its defaults are used"
-                    )],
-                );
-            }
-        };
-        let mut wrong = Vec::new();
-        let Some(history) = settings.get("history") else {
-            return (limits, wrong);
-        };
         let mut number = |key: &str, least: u64| {
             let value = history.get(key).filter(|v| !v.is_null())?;
             let number = value.as_u64().filter(|n| *n >= least);
             if number.is_none() {
-                wrong.push(format!(
-                    "{SETTINGS_FILE}: `{key}` must be a whole number from {least}, not {value}; its default is used"
-                ));
+                wrong.push(refused(key, &format!("a whole number from {least}"), value));
             }
             number
         };
@@ -84,7 +65,7 @@ impl Limits {
         if let Some(n) = number("megabytes", 1) {
             limits.megabytes = n;
         }
-        (limits, wrong)
+        limits
     }
 
     /// Which versions stay, given the day and the size of each, the newest first.
@@ -167,20 +148,10 @@ pub struct History {
 }
 
 impl History {
-    /// The histories in the IDE's data folder `data`, and what is wrong in its settings.
-    pub fn open(data: &Path) -> (Self, Vec<String>) {
-        let (limits, wrong) = match std::fs::read_to_string(data.join(SETTINGS_FILE)) {
-            Ok(text) => Limits::read(&text),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Limits::default(), Vec::new()),
-            Err(error) => (
-                Limits::default(),
-                vec![format!(
-                    "{SETTINGS_FILE} could not be read ({error}); its defaults are used"
-                )],
-            ),
-        };
+    /// The histories in the IDE's data folder `data`.
+    pub fn new(data: &Path, limits: Limits) -> Self {
         let folder = data.join("history");
-        (Self { folder, limits }, wrong)
+        Self { folder, limits }
     }
 
     /// The folder of a file's versions: its name, so that a person finds it, and its path's hash.
@@ -343,24 +314,11 @@ mod tests {
         assert_eq!(kept(limits, &[(0, 5_000_000), (0, 1)]), [0], "the newest stays");
     }
 
-    #[test]
-    fn a_wrong_setting_is_named_and_the_others_hold() {
-        let (limits, wrong) = Limits::read(r#"{ "history": { "versions": "many", "days": 100 } }"#);
-        assert_eq!((limits.versions, limits.days), (None, 100));
-        assert_eq!(wrong.len(), 1);
-        assert!(wrong[0].contains("`versions`"), "{wrong:?}");
-        let (limits, wrong) = Limits::read("{ broken");
-        assert_eq!((limits, wrong.len()), (Limits::default(), 1));
-        assert_eq!(Limits::read("{}"), (Limits::default(), vec![]));
-        assert_eq!(Limits::read(r#"{ "history": { "versions": null } }"#).1.len(), 0);
-        assert_eq!(Limits::read(r#"{ "history": { "days": -1 } }"#).1.len(), 1);
-    }
-
     /// A version comes back as it was added; the same bytes again add none; two at one time are two.
     #[test]
     fn versions_are_kept_and_read_back() {
         let scratch = Scratch::new();
-        let (history, _) = History::open(&scratch.0);
+        let history = History::new(&scratch.0, Limits::default());
         let game = scratch.0.join("game.bas");
         assert!(history.add(&game, b"PRINT 1", Encoding::Cp437, 1000).unwrap());
         assert!(!history.add(&game, b"PRINT 1", Encoding::Cp437, 2000).unwrap());
@@ -376,9 +334,11 @@ mod tests {
     #[test]
     fn a_limit_removes_the_oldest_file() {
         let scratch = Scratch::new();
-        std::fs::write(scratch.0.join(SETTINGS_FILE), r#"{ "history": { "versions": 2 } }"#).unwrap();
-        let (history, wrong) = History::open(&scratch.0);
-        assert!(wrong.is_empty());
+        let limits = Limits {
+            versions: Some(2),
+            ..Limits::default()
+        };
+        let history = History::new(&scratch.0, limits);
         let game = scratch.0.join("game.bas");
         for n in 0..3u8 {
             history.add(&game, &[n], Encoding::Cp437, i64::from(n)).unwrap();
@@ -391,7 +351,7 @@ mod tests {
     #[test]
     fn a_history_turned_off_adds_nothing() {
         let scratch = Scratch::new();
-        let (mut history, _) = History::open(&scratch.0);
+        let mut history = History::new(&scratch.0, Limits::default());
         let game = scratch.0.join("game.bas");
         history.add(&game, b"1", Encoding::Cp437, 1).unwrap();
         history.limits.days = 0;
@@ -404,7 +364,7 @@ mod tests {
     fn a_folder_that_cannot_be_written_is_an_error() {
         let scratch = Scratch::new();
         std::fs::write(scratch.0.join("history"), b"a file in the folder's place").unwrap();
-        let (history, _) = History::open(&scratch.0);
+        let history = History::new(&scratch.0, Limits::default());
         assert!(history.add(Path::new("a.bas"), b"1", Encoding::Cp437, 1).is_err());
     }
 

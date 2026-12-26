@@ -111,6 +111,8 @@ pub struct LspClient {
     next_id: AtomicI64,
     /// The server's process; `None` for a test's stand-in.
     child: Mutex<Option<Child>>,
+    /// The server's kinds of token, in the order it numbers them; empty when it gives no colors.
+    pub token_types: Vec<String>,
     /// What the server sends unasked.
     pub notifications: Receiver<Notification>,
     /// What answers in place of a server in a window's test.
@@ -145,14 +147,15 @@ impl LspClient {
         let (notify, notifications) = smol::channel::unbounded();
         let reader = shared.clone();
         std::thread::spawn(move || read_loop(BufReader::new(stdout), &reader, &notify));
-        let client = Arc::new(Self {
+        let mut client = Self {
             shared,
             next_id: AtomicI64::new(1),
             child: Mutex::new(Some(child)),
+            token_types: Vec::new(),
             notifications,
             #[cfg(test)]
             stand_in: None,
-        });
+        };
         let answer = client.request(
             "initialize",
             json!({
@@ -164,9 +167,11 @@ impl LspClient {
                 "capabilities": {},
             }),
         );
-        smol::block_on(answer.recv())?.map_err(|e| anyhow::anyhow!("initialize failed: {e}"))?;
+        let able = smol::block_on(answer.recv())?.map_err(|e| anyhow::anyhow!("initialize failed: {e}"))?;
+        let kinds = &able["capabilities"]["semanticTokensProvider"]["legend"]["tokenTypes"];
+        client.token_types = serde_json::from_value(kinds.clone()).unwrap_or_default();
         client.notify("initialized", json!({}));
-        Ok(client)
+        Ok(Arc::new(client))
     }
 
     /// Sends a request; its answer arrives on the channel given back. The channel closes if the server ends first.
@@ -296,6 +301,9 @@ impl StandIn {
             }),
             next_id: AtomicI64::new(1),
             child: Mutex::new(None),
+            token_types: ["keyword", "function", "type", "string", "number", "comment", "macro"]
+                .map(String::from)
+                .to_vec(),
             notifications,
             stand_in: Some(stand_in.clone()),
         };

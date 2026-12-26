@@ -46,3 +46,12 @@ install put there, and the Start menu entry. It SHALL not remove the user's prog
 #### Scenario: Uninstall after a build
 - **WHEN** the user has built a program in the installed IDE and then uninstalls it
 - **THEN** the IDE's folder and its Start menu entry are gone, and the program's `.bas` file is still there
+
+### Requirement: The installer carries the help
+
+The installer SHALL put QB64Rust's language reference and its guide in the IDE's folder, from the same release of
+QB64Rust as the compiler, so that the Help tab works with no network.
+
+#### Scenario: The tutorial with no network
+- **WHEN** the IDE is installed on a machine with no network and the user chooses Tutorial in the Help menu
+- **THEN** the tutorial's chapters are listed and open with their pictures

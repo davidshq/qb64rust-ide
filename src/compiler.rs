@@ -243,11 +243,60 @@ fn build_command(compiler: &Path, toolchain: Option<&Path>, source: &Path) -> Co
     command
 }
 
+/// The command that checks `source` with `compiler`, with the warnings about likely mistakes. It writes the program's
+/// C++, though it compiles none, so that goes into `folder` and not beside the program.
+fn check_command(compiler: &Path, source: &Path, folder: &Path) -> Command {
+    let mut command = Command::new(compiler);
+    command.args(["-z", "-w"]).arg(source);
+    command
+        .arg("-o")
+        .arg(folder.join(executable_for(Path::new("check.bas"))));
+    if let Some(folder) = source.parent() {
+        command.current_dir(folder);
+    }
+    no_console_window(&mut command);
+    command
+}
+
+/// Checks `source` with `compiler` without building it, and waits for it, as [`build`] does. `folder` is one of its own
+/// for what the compiler writes; it is removed afterwards.
+pub fn check(compiler: &Path, source: &Path, folder: &Path) -> Built {
+    let checked = match std::fs::create_dir_all(folder) {
+        Ok(()) => run_compiler(check_command(compiler, source, folder), executable_for(source)),
+        Err(error) => not_started(&error),
+    };
+    let _ = std::fs::remove_dir_all(folder);
+    Built {
+        executable: None,
+        ..checked
+    }
+}
+
 /// Builds `source` with `compiler`, and `toolchain` if given, and waits for it. This blocks, so it runs off the
 /// window's thread.
 pub fn build(compiler: &Path, toolchain: Option<&Path>, source: &Path) -> Built {
-    let executable = executable_for(source);
-    let mut command = build_command(compiler, toolchain, source);
+    run_compiler(build_command(compiler, toolchain, source), executable_for(source))
+}
+
+/// What a compiler that did not start gives.
+fn not_started(error: &std::io::Error) -> Built {
+    let text = format!("The compiler did not start: {error}");
+    let message = Message {
+        file: String::new(),
+        line: 1,
+        column: 1,
+        severity: Severity::Error,
+        text: text.clone(),
+    };
+    Built {
+        executable: None,
+        messages: vec![message],
+        output: text,
+    }
+}
+
+/// Runs the compiler's `command`, which gives `executable` when it succeeds.
+fn run_compiler(mut command: Command, executable: PathBuf) -> Built {
     match command.output() {
         Ok(output) => {
             let text = [
@@ -262,31 +311,8 @@ pub fn build(compiler: &Path, toolchain: Option<&Path>, source: &Path) -> Built 
                 output: text,
             }
         }
-        Err(error) => {
-            let text = format!("The compiler did not start: {error}");
-            let message = Message {
-                file: String::new(),
-                line: 1,
-                column: 1,
-                severity: Severity::Error,
-                text: text.clone(),
-            };
-            Built {
-                executable: None,
-                messages: vec![message],
-                output: text,
-            }
-        }
+        Err(error) => not_started(&error),
     }
-}
-
-/// Starts a built program in its own folder and returns it without waiting.
-pub fn run(executable: &Path) -> std::io::Result<std::process::Child> {
-    let mut command = Command::new(executable);
-    if let Some(folder) = executable.parent() {
-        command.current_dir(folder);
-    }
-    command.spawn()
 }
 
 #[cfg(test)]
@@ -332,6 +358,19 @@ mod tests {
             built.output
         );
         assert_eq!(built.messages[0].text, built.output);
+    }
+
+    /// A check names the compiler's option for it, writes nothing beside the program, and leaves no folder.
+    #[test]
+    fn a_check_writes_elsewhere_and_cleans_up() {
+        let folder = scratch("check").join("work");
+        let command = check_command(Path::new("qb64rust"), Path::new("games/a.bas"), &folder);
+        let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(args[..4], ["-z", "-w", "games/a.bas", "-o"]);
+        assert!(Path::new(&args[4]).starts_with(&folder), "{args:?}");
+        let checked = check(Path::new("no-such-qb64rust-here"), Path::new("a.bas"), &folder);
+        assert_eq!(checked.messages.len(), 1);
+        assert!(!folder.exists());
     }
 
     #[test]

@@ -85,6 +85,8 @@ pub struct Declared {
     pub encoding: Encoding,
     /// Whether a line of the file, the settings file or the program declares it.
     pub declared: bool,
+    /// What the strings of the file's program hold; a `qb64rust` up to 0.10.0 does not say.
+    pub strings: Option<Encoding>,
 }
 
 impl Declared {
@@ -93,6 +95,7 @@ impl Declared {
         Some(Self {
             encoding: Encoding::from_id(answer.get("encoding")?.as_str()?)?,
             declared: answer.get("by").is_some_and(|by| !by.is_null()),
+            strings: answer.get("strings").and_then(|id| Encoding::from_id(id.as_str()?)),
         })
     }
 }
@@ -325,6 +328,7 @@ mod tests {
         Some(Declared {
             encoding,
             declared: true,
+            strings: None,
         })
     }
 

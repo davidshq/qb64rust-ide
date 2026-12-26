@@ -421,6 +421,7 @@ fn the_menu_bar_holds_file_run_and_help(cx: &mut TestAppContext) {
         fixture.menu_items(cx),
         [
             "New",
+            "Scratch Program",
             "Open…",
             "Open Recent",
             "Save",
@@ -430,6 +431,7 @@ fn the_menu_bar_holds_file_run_and_help(cx: &mut TestAppContext) {
             "Reopen Closed Tab",
             "History of This File",
             "Encoding",
+            "Settings…",
             "Exit"
         ]
     );
@@ -808,7 +810,9 @@ fn finish(fixture: &Fixture, cx: &mut TestAppContext, messages: Vec<Message>, ou
         messages,
         output: output.into(),
     };
-    fixture.ide.update(cx, |ide, cx| ide.finish_build(built, cx));
+    fixture.with(cx, |window, cx| {
+        fixture.ide.update(cx, |ide, cx| ide.finish_build(built, window, cx));
+    });
     cx.run_until_parked();
 }
 
@@ -874,16 +878,22 @@ fn a_clean_build_opens_no_panel(cx: &mut TestAppContext) {
     assert!(!shown(&fixture, cx, "bottom-panel"));
 }
 
-/// The text of the Output tab, as painted.
+/// The text of the Output tab.
 fn output_text(fixture: &Fixture, cx: &mut TestAppContext) -> String {
-    fixture.text_in(cx, "output")
+    cx.update(|cx| fixture.ide.read(cx).output_text(cx))
 }
 
 #[gpui_kit::test]
 fn output_says_no_build_has_run_before_one(cx: &mut TestAppContext) {
     let fixture = Fixture::open(cx);
     fixture.choose(cx, "View", "Output");
-    assert_eq!(output_text(&fixture, cx), "No build has run yet.");
+    fixture.with(cx, |window, _| assert!(window.find("output").visible()));
+    let area = cx.update(|cx| fixture.ide.read(cx).output_area());
+    let says = cx.update(|cx| area.read(cx).presentation().placeholder().to_string());
+    assert_eq!(
+        (output_text(&fixture, cx).as_str(), says.as_str()),
+        ("", "No build has run yet.")
+    );
 }
 
 #[gpui_kit::test]

@@ -439,7 +439,9 @@ fn a_problem_in_an_include_file_opens_it(cx: &mut TestAppContext) {
         messages: vec![message],
         output: String::new(),
     };
-    fixture.ide.update(cx, |ide, cx| ide.finish_build(built, cx));
+    fixture.with(cx, |window, cx| {
+        fixture.ide.update(cx, |ide, cx| ide.finish_build(built, window, cx));
+    });
     assert_eq!(fixture.label(cx, "status"), "turn.bm, line 88: expected `)`");
     fixture.with(cx, |window, cx| window.click(("problem", 0usize), cx));
     cx.run_until_parked();
@@ -817,7 +819,7 @@ fn changed_in_both_places(cx: &mut TestAppContext) -> (Fixture, std::path::PathB
 
 /// The texts of the versions in the history of a file, the newest first.
 fn history_of(fixture: &Fixture, path: &Path) -> Vec<Vec<u8>> {
-    let (history, _) = crate::history::History::open(&fixture.scratch.0.join("data"));
+    let history = crate::history::History::new(&fixture.scratch.0.join("data"), Default::default());
     history.versions(path).iter().map(|v| v.read().unwrap()).collect()
 }
 

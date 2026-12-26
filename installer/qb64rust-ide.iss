@@ -1,6 +1,6 @@
 ; The installer of the IDE (OpenSpec change installer-trial, design D1 to D4). installer\build.py compiles it
 ; with these defines:
-;   Stage         the folder of the IDE's files: qb64rust-ide.exe, qb64rust\ and reference\entries\
+;   Stage         the folder of the IDE's files: qb64rust-ide.exe, qb64rust\, reference\ and guide\
 ;   Output        the folder the installer is written to
 ;   ToolchainDir  the C++ toolchain's unpacked folder, installed as {app}\toolchain (design D3; the user's
 ;                 choice of 2026-12-22, docs\DECISIONS.md)

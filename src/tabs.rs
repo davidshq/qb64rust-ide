@@ -12,9 +12,9 @@ use super::tools::QuickFixes;
 use super::{FIRST_PROGRAM, Ide, Status};
 use crate::files::{Declared, Format, OnDisk, Stamp, choose_encoding, decode, hash, name_of, same_path};
 use crate::lsp_client::{file_uri, path_of};
-use crate::menus::{CloseTab, NewProgram, NextTab, OpenProgram, OpenRecent, PreviousTab, ReopenTab};
+use crate::menus::{CloseTab, NewProgram, NextTab, OpenProgram, OpenRecent, PreviousTab, ReopenTab, ScratchProgram};
 use crate::places::Place;
-use crate::providers::{Document, LocalColors, ServerProviders};
+use crate::providers::{Document, ServerColors, ServerProviders};
 use crate::session::{CLOSED, Closed};
 use crate::setup::CloseAnswer;
 
@@ -39,7 +39,7 @@ pub struct Jump {
 
 impl Jump {
     /// A move to another tab, whose cursor stays, from the place `from`.
-    fn leaving(from: Place) -> Self {
+    pub(super) fn leaving(from: Place) -> Self {
         Self {
             from: Some(from),
             ..Self::default()
@@ -81,6 +81,8 @@ pub struct Tab {
     /// Whether the IDE made it by itself, at the start or when the last tab closed. An unchanged one gives way to the
     /// first file opened.
     pub started: bool,
+    /// Whether it is the scratch program, which the IDE saves by itself.
+    pub scratch: bool,
     /// Whether the line that declares UTF-8 was added. It is added once.
     pub declared_line: bool,
     /// The spans the IDE replaced with the server's edits, each with the cursor before: an Undo gives them back
@@ -90,6 +92,8 @@ pub struct Tab {
     pub typed_line: Option<u32>,
     /// The lines typed in and left that are still to be tidied.
     pub untidy: Vec<u32>,
+    /// How Expand Selection grew the selection: what it was and what it became, the last growth at the end.
+    pub grown: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
     /// What the server last said about the file, which a quick fix is asked for with.
     pub diagnostics: Vec<lsp_types::Diagnostic>,
     /// The server's errors as you type, as lines for the status line; `None` before its first answer.
@@ -117,7 +121,9 @@ impl Tab {
 
     /// Its name for the title, the toolbar and messages.
     pub fn name(&self) -> String {
-        if self.named {
+        if self.scratch {
+            "Scratch".into()
+        } else if self.named {
             name_of(&self.path)
         } else {
             "Untitled".into()
@@ -211,6 +217,7 @@ impl Ide {
             self.connect(id, &editor, document, cx);
         }
         let seen = editor.read(cx).value();
+        let scratch = same_path(&path, &self.setup.scratch_path());
         Tab {
             id,
             editor,
@@ -227,10 +234,12 @@ impl Ide {
             conflict: None,
             fresh: false,
             started: false,
+            scratch,
             declared_line: false,
             replaced: Vec::new(),
             typed_line: None,
             untidy: Vec::new(),
+            grown: Vec::new(),
             diagnostics: Vec::new(),
             errors: None,
             program: None,
@@ -254,7 +263,11 @@ impl Ide {
             lsp.completion_provider = Some(providers.clone());
             lsp.hover_provider = Some(providers.clone());
             lsp.definition_provider = Some(providers);
-            lsp.semantic_tokens_provider = Some(Rc::new(LocalColors));
+            // An older server gives no colors.
+            if !document.client().token_types.is_empty() {
+                let document = document.clone();
+                lsp.semantic_tokens_provider = Some(Rc::new(ServerColors { document }));
+            }
             lsp.code_action_providers = vec![Rc::new(QuickFixes { ide: ide.clone(), id })];
             lsp.show_document = Some(Rc::new(move |params, window, cx| {
                 let Some(path) = path_of(params.uri.as_str()) else {
@@ -324,6 +337,7 @@ impl Ide {
         self.front = ix;
         self.go_to_line = None;
         self.rename = None;
+        self.arguments = None;
         self.close_hint(cx);
         self.stop_filling(cx);
         self.order_subs();
@@ -449,7 +463,7 @@ impl Ide {
     }
 
     /// Ends a jump: the tab comes to the front, the cursor goes to its place, and both places are remembered.
-    fn arrive(&mut self, ix: usize, jump: Jump, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn arrive(&mut self, ix: usize, jump: Jump, window: &mut Window, cx: &mut Context<Self>) {
         self.bring_to_front(ix, window, cx);
         if let Some((line, mut column)) = jump.at {
             if jump.utf_16 {
@@ -491,6 +505,35 @@ impl Ide {
         self.arrive(ix, Jump::leaving(from), window, cx);
     }
 
+    /// File, Scratch Program: shows the one program that is always there for trying things out. The IDE saves it by
+    /// itself, so it never asks for a name.
+    pub(super) fn scratch_program(&mut self, _: &ScratchProgram, window: &mut Window, cx: &mut Context<Self>) {
+        let path = self.setup.scratch_path();
+        if !path.exists()
+            && let Err(error) = crate::files::write_whole(&path, b"")
+        {
+            self.say(
+                Status::Problem(format!("The scratch program could not be made: {error}")),
+                cx,
+            );
+            return;
+        }
+        self.go_to_file(path.clone(), None, window, cx);
+        // The IDE made it, so it is UTF-8 like every new program, until its text says otherwise.
+        if let Some(tab) = self
+            .tab_of(&path)
+            .map(|ix| &mut self.tabs[ix])
+            .filter(|tab| tab.seen.is_empty())
+        {
+            tab.fresh = true;
+            tab.format.encoding = crate::files::Encoding::Utf8;
+            tab.saved.1 = tab.format;
+            if let Some(document) = &tab.document {
+                document.set_encoding(tab.format.encoding);
+            }
+        }
+    }
+
     /// Ctrl+O: asks for a file and shows it.
     pub(super) fn open_program(&mut self, _: &OpenProgram, window: &mut Window, cx: &mut Context<Self>) {
         let chosen = self.setup.dialogs.open_path(cx);
@@ -515,6 +558,9 @@ impl Ide {
 
     /// Puts a file first in the recent ones.
     pub(super) fn remember_recent(&mut self, path: &Path) {
+        if same_path(path, &self.setup.scratch_path()) {
+            return;
+        }
         self.recent.add(path);
         self.recent_files = self.recent.list();
     }
@@ -535,6 +581,7 @@ impl Ide {
     /// Closes a tab, and asks first what to do with its unsaved changes (design D14a).
     pub(super) fn close_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.index_of(id) else { return };
+        self.keep_scratch(ix, cx);
         if !self.tabs[ix].changed() {
             self.remove_tab(id, window, cx);
             return;

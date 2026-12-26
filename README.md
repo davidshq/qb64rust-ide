@@ -14,8 +14,9 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 
 ## What it does
 
-- **Edit** programs, with line numbers, folding, and colors for keywords, strings, numbers and comments. Each
-  open file has a tab, shown when there are two or more. Ctrl+Tab and Ctrl+Shift+Tab go through them, Ctrl+W
+- **Edit** programs, with line numbers, folding, and colors for each kind of word. The colors come from QB64Rust's
+  language server and need a `qb64rust` newer than 0.10.0; without it the code is plain. Each open
+  file has a tab, shown when there are two or more. Ctrl+Tab and Ctrl+Shift+Tab go through them, Ctrl+W
   closes one, and Ctrl+Shift+T opens the last closed one again.
 - **Nothing typed is lost.** Closing the IDE asks nothing: the next start brings back the open files, their
   cursors and every unsaved change, programs never saved among them. Unsaved text is written a second after
@@ -44,6 +45,9 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   `do`, `dowhile`, `if` or `ifelse` alone in a line and choosing the entry with a description puts in the whole block;
   Tab goes through its places. The closing line and these blocks need a `qb64rust` newer than 0.9.0. A setting tidies
   each line as the cursor leaves it ("Settings and data" below).
+- **Expand Selection** (Shift+Alt+Right) selects the word, the expression, the statement and the block around the
+  cursor, one step at each press. **Shrink Selection** (Shift+Alt+Left) takes a step back. They need a `qb64rust`
+  newer than 0.10.0.
 - **Moving around**, in the Search menu: Find, Replace, Find All Uses (Shift+F12), Go to Line (Ctrl+G), and Go Back
   and Go Forward (Alt+Left and Alt+Right) through the places jumped from. View, SUBs (Ctrl+Shift+O) lists every SUB
   and FUNCTION of the open programs, with a box to find one by typing.
@@ -53,10 +57,26 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   there is a debugger, F5 and Ctrl+F5 do the same. A build that reports errors or warnings opens the Problems
   tab at the bottom; a click on one goes to its file and line. The Output tab (View, Output) holds everything
   the last build printed.
+- **A console program runs in the Output tab.** Its text appears there and stays after it ends, and a box under it
+  takes what the program asks for. Run, Console in Its Own Window gives it a window instead, as a program needs that
+  uses colors, `LOCATE` or `INKEY$`. Stop (Shift+F5) ends a program that hangs.
+- **Build Only** (Ctrl+Shift+B) makes the program and does not start it. **Check Without Building** (Ctrl+F7) lists the
+  errors and the warnings about likely mistakes, and leaves no file behind.
+- **Command Line** (Run menu) sets what the program finds in `COMMAND$`. The IDE keeps it for each program, and the
+  toolbar shows it.
+- **Scratch Program** (File menu): one program that needs no name and no saving, to try something out. It is there
+  again at the next start, and Save As makes it a file of its own.
 - **Help** (F1 or the button): the language reference's page of the word under the cursor, in the panel on the
-  right. Help, About gives the version and the compiler in use.
-- **Panels**: SUBs on the left, Help and History on the right, Problems, Output and Find Results at the bottom. Each
-  opens when it has something
+  right. The Help menu also opens the contents, every word from A to Z, the tutorial, the cookbook and the topic
+  guides. The search box looks through every page as you type, and ◂ and ▸ go back and forward. Hover and
+  completion say whether a word comes from QuickBASIC 4.5, QB64pe or QB64Rust (with a `qb64rust` newer than
+  0.10.0). Help, About gives the version and the compiler in use.
+- **Examples can be used**: under each example of a help page are Run this example, Open as a new program, and Put
+  it in my program.
+- **Colors and text size**: as Windows, light, dark or classic blue. Ctrl+= and Ctrl+- make the text larger and
+  smaller. Both are in **Settings** (File menu, Ctrl+,), with everything else that can be set.
+- **Panels**: SUBs on the left, Help, History and Settings on the right, Problems, Output and Find Results at the
+  bottom. Each opens when it has something
   to show or is chosen in a menu, closes with its ✕ or with Esc, and keeps the size it was given, also after a
   restart. The window opens where it was, and always fits its screen.
 - **New** (Ctrl+N), **Open** (Ctrl+O), **Open Recent**, **Save** (Ctrl+S), **Save As**, **Save All** and
@@ -65,13 +85,14 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 
 ## Running it
 
-It needs a built `qb64rust` and, for help, the reference's pages. It looks for them in this order:
+It needs a built `qb64rust` and, for help, QB64Rust's reference and guide. It looks for them in this order:
 
 1. The compiler named by the variable `QB64RUST`, else `qb64rust\qb64rust.exe` in the IDE's own folder (where
    an install puts it), else the first `qb64rust` on `PATH`, else `..\QB64Rust\target\release\qb64rust.exe`, a
    checkout of QB64Rust beside this repository.
 2. The reference's pages in the folder named by `QB64RUST_REFERENCE`, else `reference\entries` in the IDE's own
-   folder, else `..\QB64Rust\docs\reference\entries`.
+   folder, else `..\QB64Rust\docs\reference\entries`. The rest of the reference is
+   taken from the folder above them, and the guide from the folder `guide` beside that one.
 3. A `toolchain` folder in the IDE's own folder, if there is one and `QB64RUST_TOOLCHAIN_ROOT` is not set, is given
    to the IDE's own compiler as that variable. Any other compiler, and the IDE's own without that folder, finds its
    own toolchain.
@@ -88,15 +109,17 @@ The first build compiles gpui and takes several minutes. It needs Rust 1.100 or 
 ## Settings and data
 
 The IDE keeps its own data in `%LOCALAPPDATA%\qb64rust-ide`: the open files and unsaved text (`sessions\`), the
-recent files (`recent.json`) and the versions of the history (`history\`). They stay on this computer. An
+recent files (`recent.json`), the versions of the history (`history\`), the scratch program (`scratch\scratch.bas`),
+and each program's command line and console choice (`programs.json`). They stay on this computer. An
 uninstall leaves the folder, so that no work is lost; delete it to remove them. The variable `QB64RUST_IDE_DATA`
 names another folder, for a trial.
 
-There is no settings form yet. The settings are in a file `settings.json` in that folder, which you make yourself.
-These are the defaults:
+Settings in the File menu (Ctrl+,) shows every setting, and a change there holds at once. They are in the file
+`settings.json` in that folder, which can also be written by hand. These are the defaults:
 
 ```json
 {
+  "look": { "colors": "system", "text_size": 13 },
   "history": { "every_version_days": 30, "days": 365, "versions": null, "megabytes": 250 },
   "typing": { "tidy_lines": false }
 }
@@ -104,6 +127,8 @@ These are the defaults:
 
 | Key | What it says |
 |---|---|
+| `colors` | `system` (light or dark, as Windows is), `light`, `dark` or `blue` |
+| `text_size` | The size of the code, the output and the help, from 8 to 48 |
 | `every_version_days` | Every version of a file's last days is kept, this many days |
 | `days` | After them the last version of each day is kept, up to this many days in all. 0 in this one and the one above turns the history off |
 | `versions` | The most versions of a file. `null`: no limit |
@@ -117,10 +142,9 @@ names it.
 ## What is not done
 
 - The debugger. QB64Rust has a debug adapter (`qb64rust dap`); this window has no breakpoints or variables yet.
-- The colors come from a short list of keywords in `src/highlight.rs`, not from the server. The server does
-  not answer `textDocument/semanticTokens` yet, and there is no Tree-sitter grammar for QB64. The editor
-  paints colors and error underlines only for a language with a grammar, so `qb64` borrows gpui-kit's JSON
-  grammar with no highlights of its own.
+- The examples on the help's pages have no colors.
+- There is no Tree-sitter grammar for QB64. The editor paints colors and error underlines only for a language with
+  a grammar, so `qb64` borrows gpui-kit's JSON grammar with no highlights of its own.
 - The first build's toolchain download. If the C++ toolchain is missing, the build's error says so; run
   `qb64rust toolchain install` once.
 - Linux: it builds and its window opens in WSL (Ubuntu 24.04), but the server and a build have not been tried
@@ -132,15 +156,17 @@ names it.
 cargo test
 ```
 
-The tests cover the server's message format, the reading of the compiler's output, the colors, the help page
-and the choice of completions.
+The tests cover the server's message format, the reading of the compiler's output, the help's pages
+and search, the contrast of the colors, the settings file and the choice of completions.
 
-The window has tests of its own in `src/window_tests.rs`, `src/files_tests.rs`, `src/tools_tests.rs` and
-`src/typing_tests.rs`.
+The window has tests of its own in `src/window_tests.rs`, `src/files_tests.rs`, `src/tools_tests.rs`,
+`src/typing_tests.rs`, `src/running_tests.rs`, `src/help_tests.rs` and `src/settings_tests.rs`.
 They open the real window headless, through gpui-kit's test support, and drive it with clicks and keys: the first file holds the menus, the
 panels, Esc, Save, Save As, Open, Problems and Output; the second holds tabs, the session across a restart, changes
 on disk, the history and encodings; the third holds the SUBs list, rename, all uses, quick fixes, format and the
-parameter hint; the fourth holds the help while typing. They need no `qb64rust` and open no file dialog: the window is given a setup
+parameter hint; the fourth holds the help while typing; the fifth holds the Run menu, console programs and the scratch program;
+the sixth holds the help and its examples; the seventh holds the settings, the look and expanding the selection.
+They need no `qb64rust` and open no file dialog: the window is given a setup
 with no compiler, dialogs that answer at once and a stand-in for the language server (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
 bar and tab bar still work headless.
 

@@ -45,23 +45,27 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             build.stage_release(release, self.stage)
 
-    def test_the_reference_lands_in_reference_entries(self):
-        """The pages of a `git archive` tar land in stage/reference/entries/, and nothing else is taken."""
+    def test_the_help_lands_in_reference_and_guide(self):
+        """The two folders of a `git archive` tar land beside each other in stage/, and nothing else is taken."""
         data = io.BytesIO()
         with tarfile.open(fileobj=data, mode="w") as tar:
             for name, text in [
                 ("docs/reference/entries/print.md", b"# PRINT"),
-                ("docs/reference/entries/sub/x.md", b"# X"),
+                ("docs/reference/README.md", b"# Index"),
+                ("docs/guide/tutorial/maze.png", b"png"),
                 ("docs/other.md", b"no"),
+                ("other/guide/x.md", b"no"),
             ]:
                 info = tarfile.TarInfo(name)
                 info.size = len(text)
                 tar.addfile(info, io.BytesIO(text))
-        pages = build.stage_reference(data.getvalue(), self.stage)
-        self.assertEqual(pages, self.stage / "reference" / "entries")
-        self.assertEqual((pages / "print.md").read_text(), "# PRINT")
-        self.assertTrue((pages / "sub" / "x.md").is_file())
-        self.assertFalse((self.stage / "reference" / "other.md").exists())
+        folders = build.stage_help(data.getvalue(), self.stage)
+        self.assertEqual(folders, [self.stage / "reference", self.stage / "guide"])
+        self.assertEqual((self.stage / "reference" / "entries" / "print.md").read_text(), "# PRINT")
+        landed = sorted(p.relative_to(self.stage).as_posix() for p in self.stage.rglob("*") if p.is_file())
+        self.assertEqual(
+            landed, ["guide/tutorial/maze.png", "reference/README.md", "reference/entries/print.md"]
+        )
 
     def test_the_toolchain_address_is_read_from_qb64rusts_source(self):
         """The `pub const URL` of toolchain.rs, written over two lines as rustfmt does."""

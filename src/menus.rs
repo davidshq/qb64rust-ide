@@ -13,7 +13,20 @@ actions!(
     ide,
     [
         RunProgram,
+        BuildProgram,
+        CheckProgram,
+        StopProgram,
+        SetArguments,
+        CloseArguments,
+        OwnConsole,
+        ScratchProgram,
         ShowHelp,
+        ShowContents,
+        ShowIndex,
+        SearchHelp,
+        ShowTutorial,
+        ShowCookbook,
+        ShowTopics,
         SaveProgram,
         SaveProgramAs,
         OpenProgram,
@@ -45,7 +58,13 @@ actions!(
         ParameterHint,
         ToggleComment,
         NextPlace,
-        PreviousPlace
+        PreviousPlace,
+        ExpandSelection,
+        ShrinkSelection,
+        ShowSettings,
+        LargerText,
+        SmallerText,
+        NormalText
     ]
 );
 
@@ -66,6 +85,9 @@ pub const GO_TO_LINE_CONTEXT: &str = "IdeGoToLine";
 /// The key context of the question for a new name, where Esc closes it.
 pub const RENAME_CONTEXT: &str = "IdeRename";
 
+/// The key context of the question for a command line, where Esc closes it.
+pub const ARGUMENTS_CONTEXT: &str = "IdeArguments";
+
 /// The key context of the code while a snippet is filled in, where Tab goes to its next place.
 pub const SNIPPET_CONTEXT: &str = "IdeSnippet";
 
@@ -74,6 +96,10 @@ pub const SNIPPET_CONTEXT: &str = "IdeSnippet";
 pub struct MenuState {
     /// Whether a compiler was found; without one, Run waits, as the toolbar's button does.
     pub can_run: bool,
+    /// Whether a program that was started runs still.
+    pub running: bool,
+    /// Whether the program's console is a window of its own.
+    pub own_console: bool,
     /// The recent files, the newest first.
     pub recent: Vec<PathBuf>,
     /// Whether a closed tab can be reopened.
@@ -102,6 +128,11 @@ fn bind_keys(cx: &mut App) {
         // F5 is bound last, so that it is the key the menu shows.
         KeyBinding::new(if mac { "cmd-f5" } else { "ctrl-f5" }, RunProgram, None),
         KeyBinding::new("f5", RunProgram, None),
+        // Visual Studio's keys for a build, for compiling one file, and for ending the program.
+        KeyBinding::new(if mac { "cmd-shift-b" } else { "ctrl-shift-b" }, BuildProgram, None),
+        KeyBinding::new(if mac { "cmd-f7" } else { "ctrl-f7" }, CheckProgram, None),
+        KeyBinding::new("shift-f5", StopProgram, None),
+        KeyBinding::new("escape", CloseArguments, Some(ARGUMENTS_CONTEXT)),
         KeyBinding::new("f1", ShowHelp, None),
         KeyBinding::new(if mac { "cmd-s" } else { "ctrl-s" }, SaveProgram, None),
         KeyBinding::new(if mac { "cmd-o" } else { "ctrl-o" }, OpenProgram, None),
@@ -128,6 +159,14 @@ fn bind_keys(cx: &mut App) {
             None,
         ),
         KeyBinding::new(if mac { "cmd-/" } else { "ctrl-/" }, ToggleComment, None),
+        // VS Code's keys for the settings, the size of the text and the selection. On macOS it has others for the last two.
+        KeyBinding::new(if mac { "cmd-," } else { "ctrl-," }, ShowSettings, None),
+        // `+` is on the same key as `=` on a US keyboard, and on one of its own elsewhere. The menu shows the last.
+        KeyBinding::new(if mac { "cmd-+" } else { "ctrl-+" }, LargerText, None),
+        KeyBinding::new(if mac { "cmd-=" } else { "ctrl-=" }, LargerText, None),
+        KeyBinding::new(if mac { "cmd--" } else { "ctrl--" }, SmallerText, None),
+        KeyBinding::new("shift-alt-right", ExpandSelection, None),
+        KeyBinding::new("shift-alt-left", ShrinkSelection, None),
     ]);
     // Bound after the editor's own Tab, and for the editor inside the context, so that these come first.
     let filling = format!("{SNIPPET_CONTEXT} > Input");
@@ -167,6 +206,7 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
             "File",
             vec![
                 MenuItem::action("New", NewProgram),
+                MenuItem::action("Scratch Program", ScratchProgram),
                 MenuItem::action("Open…", OpenProgram),
                 recent,
                 MenuItem::separator(),
@@ -179,6 +219,8 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
                 MenuItem::separator(),
                 MenuItem::action("History of This File", ShowHistory),
                 encodings,
+                MenuItem::separator(),
+                MenuItem::action("Settings…", ShowSettings),
                 MenuItem::separator(),
                 MenuItem::action("Exit", Exit),
             ],
@@ -194,6 +236,8 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
                 MenuItem::action("Copy", input::Copy),
                 MenuItem::action("Paste", input::Paste),
                 MenuItem::action("Select All", input::SelectAll),
+                MenuItem::action("Expand Selection", ExpandSelection),
+                MenuItem::action("Shrink Selection", ShrinkSelection),
                 MenuItem::separator(),
                 MenuItem::action("Comment or Uncomment", ToggleComment),
                 MenuItem::action("Rename…", Rename),
@@ -223,16 +267,39 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Next Tab", NextTab),
                 MenuItem::action("Previous Tab", PreviousTab),
+                MenuItem::separator(),
+                MenuItem::action("Larger Text", LargerText),
+                MenuItem::action("Smaller Text", SmallerText),
+                MenuItem::action("Normal Text Size", NormalText),
             ],
         ),
         menu(
             "Run",
-            vec![MenuItem::action("Run", RunProgram).disabled(!state.can_run)],
+            vec![
+                MenuItem::action("Run", RunProgram).disabled(!state.can_run),
+                MenuItem::action("Stop", StopProgram).disabled(!state.running),
+                MenuItem::separator(),
+                MenuItem::action("Build Only", BuildProgram).disabled(!state.can_run),
+                MenuItem::action("Check Without Building", CheckProgram).disabled(!state.can_run),
+                MenuItem::separator(),
+                MenuItem::action("Command Line…", SetArguments),
+                // Only Windows opens a window for a program's console by itself.
+                MenuItem::action("Console in Its Own Window", OwnConsole)
+                    .checked(state.own_console)
+                    .disabled(!cfg!(windows)),
+            ],
         ),
         menu(
             "Help",
             vec![
                 MenuItem::action("Help on the word", ShowHelp),
+                MenuItem::action("Contents", ShowContents),
+                MenuItem::action("Every Word, A to Z", ShowIndex),
+                MenuItem::action("Search the Help…", SearchHelp),
+                MenuItem::separator(),
+                MenuItem::action("Tutorial", ShowTutorial),
+                MenuItem::action("Cookbook", ShowCookbook),
+                MenuItem::action("Topic Guides", ShowTopics),
                 MenuItem::separator(),
                 MenuItem::action("About", About),
             ],

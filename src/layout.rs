@@ -4,22 +4,22 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::diff::Diff;
-use gpui_kit::component::input::{Editor, Escape, Input, Redo, Undo};
+use gpui_kit::component::input::{Editor, Escape, Input, Redo, Textarea, Undo};
 use gpui_kit::component::label::Label;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme, Disableable as _, Selectable as _, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::saving::Row;
 use super::tools::SubRow;
-use super::{BottomTab, Ide, Panel, RightTab, Status, message_label};
+use super::{BottomTab, Goal, Ide, Panel, RightTab, Status, message_label};
 use crate::compiler::Severity;
 use crate::menus::{
-    CloseGoToLine, ClosePanel, CloseRename, GO_TO_LINE_CONTEXT, NewProgram, OpenProgram, PANEL_CONTEXT, RENAME_CONTEXT,
-    RunProgram, SNIPPET_CONTEXT, SaveProgram, ShowHelp,
+    ARGUMENTS_CONTEXT, CloseArguments, CloseGoToLine, ClosePanel, CloseRename, GO_TO_LINE_CONTEXT, GoBack, GoForward,
+    NewProgram, OpenProgram, PANEL_CONTEXT, RENAME_CONTEXT, RunProgram, SNIPPET_CONTEXT, SaveProgram, ShowHelp,
+    StopProgram,
 };
 
 /// The sizes a panel opens at the first time.
@@ -45,7 +45,15 @@ impl Ide {
                     .disabled(building || self.setup.compiler.is_none())
                     .on_click(cx.listener(|this, _, window, cx| this.run_program(&RunProgram, window, cx))),
             )
-            .when_some(self.other_program(), |bar, program| {
+            .when(!self.programs.is_empty(), |bar| {
+                bar.child(
+                    Button::new("stop")
+                        .label("Stop")
+                        .tooltip("End the program (Shift+F5)")
+                        .on_click(cx.listener(|this, _, window, cx| this.stop_program(&StopProgram, window, cx))),
+                )
+            })
+            .when_some(self.run_target(), |bar, program| {
                 bar.child(
                     div()
                         .id("run-target")
@@ -139,32 +147,44 @@ impl Ide {
             return div().into_any_element();
         }
         let selected = RightTab::ALL.iter().position(|tab| *tab == self.right_tab).unwrap_or(0);
+        // The settings are not read beside the code day by day, so their tab is there only while it is in front.
+        let settings = self.right_tab == RightTab::Settings;
+        let shown = RightTab::ALL
+            .into_iter()
+            .filter(move |tab| settings || *tab != RightTab::Settings);
         let tabs = TabBar::new("right-tabs")
             .small()
             .selected_index(selected)
-            .on_click(cx.listener(|this, ix: &usize, _, cx| this.open_right(RightTab::ALL[*ix], cx)))
-            .children(RightTab::ALL.map(|tab| Tab::new().label(tab.name())));
-        let (label, body) = match (self.right_tab, &self.help) {
-            (RightTab::History, _) => ("History".into(), self.render_history(cx)),
-            (RightTab::Help, None) => (
-                "Help".into(),
-                Label::new("F1 shows the page of the word under the cursor.")
-                    .p_3()
-                    .text_color(cx.theme().muted_foreground)
-                    .into_any_element(),
-            ),
-            (RightTab::Help, Some(help)) => (
-                help.title.clone(),
-                div()
-                    .id("help-page")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .px_3()
-                    .child(TextView::markdown("help-text", help.text.clone()))
-                    .into_any_element(),
-            ),
+            .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                this.open_right(RightTab::ALL[*ix], cx);
+                if this.right_tab == RightTab::Help {
+                    this.help_tab_chosen(window, cx);
+                }
+            }))
+            .children(shown.map(|tab| Tab::new().label(tab.name())));
+        let (label, body) = match self.right_tab {
+            RightTab::History => ("History".into(), self.render_history(cx)),
+            RightTab::Help => (self.help.title(), self.render_help(cx)),
+            RightTab::Settings => ("Settings".into(), self.render_settings(cx)),
         };
-        self.render_panel(Panel::Right, label, tabs, body, cx)
+        let panel = self.render_panel(Panel::Right, label, tabs, body, cx);
+        // While the Help tab has the keys, Go Back and Go Forward are for its pages.
+        let help = self.right_tab == RightTab::Help;
+        div()
+            .size_full()
+            .when(help, |around| {
+                around
+                    .capture_action(cx.listener(|this, _: &GoBack, window, cx| {
+                        this.turn_help(false, window, cx);
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|this, _: &GoForward, window, cx| {
+                        this.turn_help(true, window, cx);
+                        cx.stop_propagation();
+                    }))
+            })
+            .child(panel)
+            .into_any_element()
     }
 
     /// The history of the file in front: its versions, and under them what differs between the chosen one and the
@@ -188,7 +208,7 @@ impl Ide {
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_version(ix, cx)))
         });
         let note = match (self.history.limits.off(), versions.rows.is_empty()) {
-            (true, _) => Some("The history is turned off in settings.json: a save adds no version."),
+            (true, _) => Some("The history is turned off in Settings: a save adds no version."),
             (false, true) => Some("No version yet. Versions of a file are kept from its first save on."),
             (false, false) => None,
         };
@@ -355,6 +375,36 @@ impl Ide {
         Some(bar.into_any_element())
     }
 
+    /// The question for the program's command line, above the code.
+    fn render_arguments(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let question = self.arguments.as_ref()?;
+        let says = format!("Command line of {}", question.name);
+        let bar = h_flex()
+            .id("command-line")
+            .test_support()
+            .aria_label(says.clone())
+            .key_context(ARGUMENTS_CONTEXT)
+            .on_action(cx.listener(Self::close_arguments))
+            .gap_2()
+            .px_3()
+            .py_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(Label::new(says))
+            .child(div().w(px(360.)).child(Input::new(&question.input).small()))
+            .child(Label::new("The program reads it with COMMAND$.").text_color(cx.theme().muted_foreground))
+            .child(div().flex_1())
+            .child(
+                Button::new("close-command-line")
+                    .ghost()
+                    .xsmall()
+                    .label("✕")
+                    .tooltip("Close (Esc)")
+                    .on_click(cx.listener(|this, _, window, cx| this.close_arguments(&CloseArguments, window, cx))),
+            );
+        Some(bar.into_any_element())
+    }
+
     /// The bottom panel: its tabs, and the chosen tab's list.
     fn render_bottom(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.bottom_open {
@@ -374,7 +424,7 @@ impl Ide {
             .children(BottomTab::ALL.map(|tab| Tab::new().label(tab.name())));
         let body = match self.bottom_tab {
             BottomTab::Problems => self.render_problems(cx).into_any_element(),
-            BottomTab::Output => self.render_output(cx).into_any_element(),
+            BottomTab::Output => self.render_output(cx),
             BottomTab::FindResults => self.render_uses(cx),
         };
         let label = SharedString::from(self.bottom_tab.name());
@@ -588,19 +638,34 @@ impl Ide {
             })
     }
 
-    /// Everything the last build printed.
-    fn render_output(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let output = div().id("output").size_full().overflow_y_scroll().px_2().py_1();
-        match &self.build_output {
-            Some(text) => output
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_size(cx.theme().mono_font_size)
-                .child(Label::new(text.clone()))
-                .into_any_element(),
-            None => output
-                .child(Label::new("No build has run yet.").text_color(cx.theme().muted_foreground))
-                .into_any_element(),
-        }
+    /// Everything the last build printed, then what the program prints, and under it a box to type a line for the program.
+    fn render_output(&self, cx: &mut Context<Self>) -> AnyElement {
+        let text = Textarea::new(&self.output)
+            .readonly(true)
+            .bordered(false)
+            .h_full()
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_size(cx.theme().mono_font_size);
+        let input = self.program_in_output().map(|name| {
+            h_flex()
+                .id("program-input")
+                .test_support()
+                .aria_label(name.clone())
+                .gap_2()
+                .px_2()
+                .py_1()
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .child(Label::new(name).text_color(cx.theme().muted_foreground))
+                .child(div().flex_1().child(Input::new(&self.program_input).small()))
+        });
+        v_flex()
+            .id("output")
+            .test_support()
+            .size_full()
+            .child(div().flex_1().min_h_0().child(text))
+            .children(input)
+            .into_any_element()
     }
 
     /// Gives each panel that opens for the first time its own size, once this frame has laid it out. The library
@@ -629,7 +694,14 @@ impl Ide {
         let (text, color) = match &self.status {
             Status::Ready => (String::new(), cx.theme().muted_foreground),
             Status::Ok => ("OK".to_string(), cx.theme().success),
-            Status::Building => ("Building…".to_string(), cx.theme().muted_foreground),
+            Status::Building => {
+                let doing = if self.goal == Goal::Check {
+                    "Checking…"
+                } else {
+                    "Building…"
+                };
+                (doing.to_string(), cx.theme().muted_foreground)
+            }
             Status::Running(name) => (format!("Running {name}"), cx.theme().success),
             Status::Ended(line) => (line.clone(), cx.theme().muted_foreground),
             Status::Error(line) => (line.clone(), cx.theme().danger),
@@ -666,6 +738,9 @@ impl Render for Ide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&format!("{} - QB64Rust IDE", self.program_name()));
         self.refresh_menus(window, cx);
+        if self.bottom_open && self.bottom_tab == BottomTab::Output {
+            self.output_follows = None;
+        }
         if let Some(handle) = self.keys_to.take() {
             handle.focus(window, cx);
         }
@@ -680,6 +755,7 @@ impl Render for Ide {
             .children(self.render_conflict(cx))
             .children(self.render_line_question(cx))
             .children(self.render_rename(cx))
+            .children(self.render_arguments(cx))
             .child(
                 div()
                     .flex_1()
@@ -736,11 +812,23 @@ impl Render for Ide {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(Self::run_program))
+            .on_action(cx.listener(Self::build_program))
+            .on_action(cx.listener(Self::check_program))
+            .on_action(cx.listener(Self::stop_program))
+            .on_action(cx.listener(Self::ask_arguments))
+            .on_action(cx.listener(Self::toggle_own_console))
+            .on_action(cx.listener(Self::scratch_program))
             .on_action(cx.listener(Self::show_help))
             .on_action(cx.listener(Self::save_program))
             .on_action(cx.listener(Self::open_program))
             .on_action(cx.listener(Self::new_program))
             .on_action(cx.listener(Self::about))
+            .on_action(cx.listener(Self::show_contents))
+            .on_action(cx.listener(Self::show_index))
+            .on_action(cx.listener(Self::show_tutorial))
+            .on_action(cx.listener(Self::show_cookbook))
+            .on_action(cx.listener(Self::show_topics))
+            .on_action(cx.listener(Self::search_help))
             .on_action(cx.listener(Self::save_program_as))
             .on_action(cx.listener(Self::exit))
             .on_action(cx.listener(Self::show_problems))
@@ -765,6 +853,12 @@ impl Render for Ide {
             .on_action(cx.listener(Self::format_file))
             .on_action(cx.listener(Self::parameter_hint))
             .on_action(cx.listener(Self::toggle_comment))
+            .on_action(cx.listener(Self::expand_selection))
+            .on_action(cx.listener(Self::shrink_selection))
+            .on_action(cx.listener(Self::show_settings))
+            .on_action(cx.listener(Self::larger_text))
+            .on_action(cx.listener(Self::smaller_text))
+            .on_action(cx.listener(Self::normal_text))
             .on_action(cx.listener(Self::next_place))
             .on_action(cx.listener(Self::previous_place))
             .child(

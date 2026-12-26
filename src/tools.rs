@@ -166,7 +166,7 @@ fn count(n: usize, what: &str) -> String {
 
 impl Ide {
     /// The server's document of the file in front. Without a server the status line says what is missing.
-    fn asked_document(&mut self, cx: &mut Context<Self>) -> Option<Rc<Document>> {
+    pub(super) fn asked_document(&mut self, cx: &mut Context<Self>) -> Option<Rc<Document>> {
         let document = self.tab().document.clone();
         if document.is_none() {
             let why = if self.setup.compiler.is_none() {
@@ -512,6 +512,7 @@ impl Ide {
             _ => {}
         });
         self.go_to_line = None;
+        self.arguments = None;
         self.close_hint(cx);
         self.rename = Some(RenameQuestion {
             input,

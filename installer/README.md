@@ -64,7 +64,7 @@ works.
 - The IDE: MIT, this repository's `LICENSE`.
 - The compiler and libqb: QB64Rust's release zip, with its `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` inside
   `qb64rust\`.
-- The reference's pages: QB64Rust's `docs\reference\entries`, under its `LICENSE` (MIT). Neither that folder nor
+- The help: QB64Rust's `docs\reference` and `docs\guide`, under its `LICENSE` (MIT). Neither folder nor
   QB64Rust's license check names a separate notice for them; whether one is needed was not checked further.
 - llvm-mingw: its own `LICENSE.TXT`, at the top of the toolchain's folder, `toolchain\`.
 - Inno Setup builds the installer and is not inside it, apart from its setup and uninstall programs, which its

@@ -133,6 +133,11 @@ impl Setup {
         }
     }
 
+    /// The file of the scratch program.
+    pub fn scratch_path(&self) -> PathBuf {
+        self.data.join("scratch").join("scratch.bas")
+    }
+
     /// A file of its own in the untitled folder, for a program not saved yet.
     pub fn untitled_path(&self) -> PathBuf {
         let _ = std::fs::create_dir_all(&self.untitled_folder);

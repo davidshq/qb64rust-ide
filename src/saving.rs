@@ -290,9 +290,11 @@ impl Ide {
             .add_version(&path, &bytes, format.encoding, history::now())
             .or(unkept);
         self.places.renamed(&self.tabs[ix].path, &path);
+        self.move_run_options(ix, &path, cx);
         let tab = &mut self.tabs[ix];
         tab.path.clone_from(&path);
         tab.named = true;
+        tab.scratch = false;
         tab.declared = declared;
         tab.fresh &= chosen.is_none();
         tab.format = format;
@@ -878,10 +880,38 @@ impl Ide {
         }));
     }
 
+    /// Writes the scratch program, if the tab is that and has changed. A file that another program changed meanwhile
+    /// is not written over: the text is then unsaved, as in any file, until the user has chosen.
+    pub(super) fn keep_scratch(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let tab = &mut self.tabs[ix];
+        let unchanged = tab.seen == tab.saved.0 && tab.format == tab.saved.1;
+        if !tab.scratch || unchanged || tab.conflict.is_some() || Stamp::of(&tab.path) != tab.stamp {
+            return;
+        }
+        let Ok(bytes) = encode(&tab.seen, tab.format) else {
+            return;
+        };
+        // The session keeps no copy of it, so a crash must not leave half of it.
+        match crate::files::write_whole(&tab.path, &bytes) {
+            Ok(()) => {
+                tab.saved = (tab.seen.clone(), tab.format);
+                tab.disk = hash(&bytes);
+                tab.stamp = Stamp::of(&tab.path);
+            }
+            Err(error) => self.say(
+                Status::Problem(format!("The scratch program could not be saved: {error}")),
+                cx,
+            ),
+        }
+    }
+
     /// Writes the session and the unsaved texts now. `false` when there is unsaved text that could not be kept.
     pub(super) fn keep(&mut self, cx: &mut Context<Self>) -> bool {
         self.first_change = None;
         self.note_panel_sizes(cx);
+        for ix in 0..self.tabs.len() {
+            self.keep_scratch(ix, cx);
+        }
         let mut state = State {
             front: self.front,
             closed: self.closed.clone(),
@@ -933,7 +963,11 @@ impl Ide {
 
     /// Whether the window may close now. It never asks; it stops once when unsaved text could not be kept.
     pub(super) fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
-        self.keep(cx) || std::mem::replace(&mut self.close_anyway, true)
+        let may = self.keep(cx) || std::mem::replace(&mut self.close_anyway, true);
+        if may {
+            self.stop_consoles();
+        }
+        may
     }
 
     /// Notes where the window is, for the next start.
@@ -998,6 +1032,7 @@ impl Ide {
             let had = Declared {
                 encoding: state.format.encoding,
                 declared: hash(&file.bytes) == state.disk,
+                strings: None,
             };
             let mut tab = self.file_tab(state.path.clone(), &file, Some(had), window, cx);
             // That was the encoding it had, not one that the server says is declared.
