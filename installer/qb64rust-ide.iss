@@ -37,6 +37,8 @@ PrivilegesRequired=lowest
 DefaultDirName={code:OfferedFolder}
 ; The page for the folder is shown at a first install. A later one goes over the earlier one.
 DisableDirPage=auto
+; Setup's own question whether to install into a folder that exists would come before Refused in [Code] says no.
+DirExistsWarning=no
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

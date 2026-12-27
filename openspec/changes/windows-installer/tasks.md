@@ -23,7 +23,7 @@ that no other session's is running. They come once, in group 7, except where a t
   table in `installer\README.md`
 - [ ] 2.2 Show the page for the folder, refuse such a path there and in a silent install, and offer another folder when the
   profile's fails; verify by a test that the script's characters and the IDE's are the same, and by run `folder` in 7.3
-- [ ] 2.3 Close a running IDE and its language server before the files are replaced (design D4); verify by run `upgrade`
+- [x] 2.3 Close a running IDE and its language server before the files are replaced (design D4); verify by run `upgrade`
   in 7.3
 - [x] 2.4 Take the installer's version and file name from `Cargo.toml` (design D11); verify by `installer\test_build.py`
 
@@ -33,7 +33,7 @@ that no other session's is running. They come once, in group 7, except where a t
   of "A file named at the start is opened"
 - [x] 3.2 Hand the files to a running IDE through `<data>\open\`; verify by unit tests with two claimants of one request,
   one that nobody claims and three at once, and by a window test that a request opens a tab
-- [ ] 3.3 Register the type and the box in the installer, and undo both in the uninstall (design D5); verify by run `files`
+- [x] 3.3 Register the type and the box in the installer, and undo both in the uninstall (design D5); verify by run `files`
   in 7.3
 
 ## 4. The health check
@@ -60,13 +60,13 @@ that no other session's is running. They come once, in group 7, except where a t
   and `Cargo.toml` up to date; verify by reading both
 - [ ] 6.3 Say in `README.md` how to install, what SmartScreen shows and how to compare the SHA-256; verify against what 7.4
   finds
-- [ ] 6.4 Write `.github\workflows\release.yml` (design D10); verify by a test of the check of the versions, and by a run
+- [x] 6.4 Write `.github\workflows\release.yml` (design D10); verify by a test of the check of the versions, and by a run
   started by hand in 7.2
 
 ## 7. The candidate
 
 - [x] 7.1 Run `cargo fmt --check`, `cargo clippy --all-targets`, `cargo test` and the Python tests; verify all end clean
-- [ ] 7.2 Ask the user to push the branch, then start the workflow by hand and fetch its installer; verify that it published
+- [x] 7.2 Ask the user to push the branch, then start the workflow by hand and fetch its installer; verify that it published
   nothing and that no private path is in any file
 - [ ] 7.3 Write the runs `install`, `upgrade`, `folder` and `files` of design D12 and run them on that installer; verify by
   each run's `results.json` and pictures: the health check all working, F5 and the tutorial in the installed IDE
