@@ -11,6 +11,7 @@ name stops it.
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -30,8 +31,12 @@ def cargo_about() -> str:
     """The text that `cargo about` writes."""
     own = REPO / "target" / "tools" / "bin" / "cargo-about.exe"
     command = [str(own) if own.is_file() else "cargo-about", "generate"]
-    command += ["--fail", "--locked", "--config", str(HERE / "about.toml"), str(HERE / "about.hbs")]
-    return subprocess.run(command, cwd=REPO, stdout=subprocess.PIPE, encoding="utf-8", check=True).stdout
+    command += ["--fail", "--locked", "--config", str(HERE / "about.toml")]
+    # Into a file: under PowerShell, as on GitHub's runner, it refuses to write into a pipe.
+    with tempfile.TemporaryDirectory() as folder:
+        written = Path(folder) / "notices.txt"
+        subprocess.run([*command, "--output-file", str(written), str(HERE / "about.hbs")], cwd=REPO, check=True)
+        return written.read_text(encoding="utf-8")
 
 
 def crates(tree: str) -> set[str]:
