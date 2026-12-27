@@ -111,6 +111,8 @@ pub struct LspClient {
     next_id: AtomicI64,
     /// The server's process; `None` for a test's stand-in.
     child: Mutex<Option<Child>>,
+    /// What the server says it can do.
+    pub capabilities: Value,
     /// The server's kinds of token, in the order it numbers them; empty when it gives no colors.
     pub token_types: Vec<String>,
     /// What the server sends unasked.
@@ -151,6 +153,7 @@ impl LspClient {
             shared,
             next_id: AtomicI64::new(1),
             child: Mutex::new(Some(child)),
+            capabilities: Value::Null,
             token_types: Vec::new(),
             notifications,
             #[cfg(test)]
@@ -170,6 +173,7 @@ impl LspClient {
         let able = smol::block_on(answer.recv())?.map_err(|e| anyhow::anyhow!("initialize failed: {e}"))?;
         let kinds = &able["capabilities"]["semanticTokensProvider"]["legend"]["tokenTypes"];
         client.token_types = serde_json::from_value(kinds.clone()).unwrap_or_default();
+        client.capabilities = able["capabilities"].clone();
         client.notify("initialized", json!({}));
         Ok(Arc::new(client))
     }
@@ -301,6 +305,7 @@ impl StandIn {
             }),
             next_id: AtomicI64::new(1),
             child: Mutex::new(None),
+            capabilities: Value::Null,
             token_types: ["keyword", "function", "type", "string", "number", "comment", "macro"]
                 .map(String::from)
                 .to_vec(),

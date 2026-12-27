@@ -1,4 +1,4 @@
-//! A prototype of a beginner's IDE for QB64Rust: one window with an editor, Run, help and the errors, on gpui.
+//! An IDE for QB64Rust: one window with an editor, Run, help and the errors, on gpui.
 //!
 //! The language server and the compiler are QB64Rust's own `qb64rust lsp` and `qb64rust`; this program only draws
 //! the window and talks to them.
@@ -14,15 +14,22 @@ mod edits;
 mod files;
 #[cfg(test)]
 mod files_tests;
+mod health;
 #[cfg(test)]
 mod help_tests;
 mod highlight;
 mod history;
 #[cfg(test)]
+mod installation_tests;
+#[cfg(test)]
 mod library_tests;
 mod look;
 mod lsp_client;
 mod menus;
+mod new_version;
+mod opening;
+#[cfg(test)]
+mod opening_tests;
 mod place;
 mod places;
 mod program;
@@ -68,14 +75,44 @@ fn window_bounds(earlier: Option<session::WindowPlace>, cx: &App) -> WindowBound
 }
 
 fn main() {
+    let files = match opening::read_arguments(std::env::args_os().skip(1)) {
+        Ok(opening::Asked::Window(files)) => files,
+        Ok(opening::Asked::Check(report)) => {
+            let setup = setup::Setup::from_system();
+            let installation = health::Installation::of(&setup);
+            std::process::exit(health::check_to_file(&installation, &*setup.probes, &report));
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
+    open_window(files);
+}
+
+/// Opens the window with `files`, or gives them to an IDE that runs.
+fn open_window(files: Vec<std::path::PathBuf>) {
+    let mut setup = setup::Setup::from_system();
+    let mut starting = opening::starting(&setup.data);
+    if !files.is_empty() && session::one_runs(&setup.data) {
+        // The wait is long, and another start need not wait for it.
+        drop(starting);
+        if opening::hand_over(&setup.data, &files, opening::PATIENCE) {
+            return;
+        }
+        starting = opening::starting(&setup.data);
+    }
+    let (session, restored) = session::Session::open(&setup.data);
+    // The requests are claimed from now on, though the window comes later: a file opened meanwhile waits for it.
+    setup.requests = Some(opening::watch(&setup.data));
+    setup.files = files;
+    drop(starting);
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
             highlight::register(cx);
             menus::init(cx);
-            let setup = setup::Setup::from_system();
-            let (session, restored) = session::Session::open(&setup.data);
             let options = WindowOptions {
                 window_bounds: Some(window_bounds(restored.window, cx)),
                 titlebar: Some(TitlebarOptions {

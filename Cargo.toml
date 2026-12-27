@@ -1,10 +1,10 @@
 [package]
 name = "qb64rust-ide"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
-description = "A prototype of a beginner's IDE for QB64Rust, native Rust on gpui"
+description = "An IDE for QB64Rust, native Rust on gpui"
 
 [dependencies]
 # One dependency for the window, the controls and the code editor. `tree-sitter` is the feature the editor needs.
@@ -29,6 +29,10 @@ sha2 = "0.11"
 flate2 = "1"
 jiff = "1"
 similar = "2"
+
+# Windows' function that lets the running IDE come to the front. gpui-kit's own dependencies already build this version.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [features]
 # gpui-kit's driver: a debug build started with GPUI_KIT_DRIVER takes input and screenshots from a script.

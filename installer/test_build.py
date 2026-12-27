@@ -67,6 +67,28 @@ class LayoutTests(unittest.TestCase):
             landed, ["guide/tutorial/maze.png", "reference/README.md", "reference/entries/print.md"]
         )
 
+    def test_a_zip_with_another_hash_is_refused(self):
+        """Only the file whose SHA-256 is pinned goes into the installer, and none does while nothing is pinned."""
+        release = self.root / "release.zip"
+        release.write_bytes(b"abc")
+        sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        build.check_sha256(release, sha256)
+        for pinned in ("0" * 64, None):
+            with self.assertRaises(SystemExit) as stopped:
+                build.check_sha256(release, pinned)
+            self.assertIn(sha256, str(stopped.exception))
+
+    def test_the_pinned_release_names_its_tag_and_zip(self):
+        """The tag, the zip and its address follow from the version in qb64rust.json."""
+        self.assertRegex(build.VERSION, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(build.TAG, "v" + build.VERSION)
+        self.assertTrue(build.RELEASE_URL.endswith(f"/{build.TAG}/qb64rust-win-x64-{build.VERSION}.zip"))
+
+    def test_the_version_is_cargo_tomls(self):
+        """The package's version, and not one of a dependency."""
+        text = '[dependencies]\nserde = { version = "1" }\n[package]\nname = "x"\nversion = "0.1.0"\n'
+        self.assertEqual(build.ide_version(text), "0.1.0")
+
     def test_the_toolchain_address_is_read_from_qb64rusts_source(self):
         """The `pub const URL` of toolchain.rs, written over two lines as rustfmt does."""
         source = 'pub const RELEASE: &str = "x";\npub const URL: &str =\n    "https://example.org/t.zip";\n'

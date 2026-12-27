@@ -1,0 +1,116 @@
+# Builds the IDE's installer and releases it (OpenSpec change windows-installer, design D10).
+#
+# Started by hand ("Run workflow"), it builds and checks the installer and keeps it as the run's files, a candidate to try.
+# Nothing is published. On a tag v<version> that is the version of Cargo.toml and of the first section of CHANGELOG.md, it
+# does the same and then publishes the installer and its SHA-256 as a release, with that section as notes. The user pushes
+# the tag.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: ide
+    env:
+      # Paths of the runner are cut from the executable's messages. This replaces the flags of .cargo\config.toml, so the
+      # static C runtime is named here too.
+      RUSTFLAGS: "-C target-feature=+crt-static --remap-path-prefix=C:\\Users\\runneradmin\\.cargo=cargo"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ide
+
+      # First, so that a wrong tag builds nothing.
+      - name: Tag, version and changelog
+        run: |
+          $tag = if ($env:GITHUB_REF -like 'refs/tags/*') { @('--tag', $env:GITHUB_REF_NAME) } else { @() }
+          python installer/release.py versions @tag --notes-out "$env:RUNNER_TEMP\notes.md"
+
+      # build.py takes the help and the toolchain's address from QB64Rust's tag, beside this repo.
+      - name: The version of QB64Rust
+        id: qb64rust
+        run: |
+          $version = (Get-Content installer/qb64rust.json | ConvertFrom-Json).version
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@v7
+        with:
+          repository: davidshq/QB64Rust
+          ref: ${{ steps.qb64rust.outputs.tag }}
+          fetch-tags: true
+          path: QB64Rust
+
+      - run: rustup toolchain install
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ide/target
+          key: release-${{ runner.os }}-${{ hashFiles('ide/Cargo.lock', 'ide/rust-toolchain.toml') }}
+
+      - name: Tests
+        run: cargo test --locked -- --skip screenshot_tests
+      # They need a graphics device, which the runner may not have. They are also run on the development machine before a tag.
+      - name: Screenshot tests
+        continue-on-error: true
+        run: cargo test --locked screenshot_tests
+      - run: python -m unittest discover -s installer -p "test_*.py"
+      - run: python -m unittest discover -s installer/sandbox -p "test_*.py"
+
+      - name: Install Inno Setup 7.1.1
+        run: |
+          $setup = "$env:RUNNER_TEMP\innosetup.exe"
+          curl.exe --fail --silent --show-error --location --output $setup https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $found = (Get-FileHash $setup -Algorithm SHA256).Hash
+          if ($found -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw "innosetup has the SHA-256 $found" }
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Inno Setup's installer ended with $($p.ExitCode)" }
+      - name: Install cargo-about
+        run: |
+          if (-not (Test-Path target/tools/bin/cargo-about.exe)) {
+            cargo install cargo-about --version 0.9.3 --locked --features cli --root target/tools
+          }
+
+      - run: python installer/build.py
+      - run: python installer/release.py installer ../assets
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: assets/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+
+  # Only a pushed tag publishes: a run started by hand does not, even with a tag chosen as its ref.
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: release
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/installer/* -R "$GITHUB_REPOSITORY" \
+            --title "QB64Rust IDE ${GITHUB_REF_NAME#v}" --notes-file release/notes/notes.md --verify-tag

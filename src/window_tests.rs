@@ -12,10 +12,14 @@ use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{App, AppContext, Entity, TestAppContext, VisualTestContext, WindowHandle, px, size};
 
+use smol::channel::Receiver;
+
 use crate::app::Ide;
 use crate::compiler::{Built, Message, Severity};
+use crate::health::Probes;
 use crate::lsp_client::LspClient;
 use crate::menus::MenuState;
+use crate::new_version::AskLatest;
 use crate::session::Session;
 use crate::setup::{CloseAnswer, CloseQuestion, Dialogs, PathAnswer, Setup};
 
@@ -129,27 +133,70 @@ impl Fixture {
 
     /// Opens it in a scratch folder that a test has filled.
     pub fn open_in(cx: &mut TestAppContext, scratch: Scratch, server: Option<Arc<LspClient>>) -> Self {
+        Self::init(cx);
+        Self::start(cx, scratch, server)
+    }
+
+    /// Opens it with these files named on the command line and these requests of other IDEs.
+    pub fn open_named(
+        cx: &mut TestAppContext,
+        scratch: Scratch,
+        server: Option<Arc<LspClient>>,
+        files: Vec<PathBuf>,
+        requests: Option<Receiver<Vec<PathBuf>>>,
+    ) -> Self {
+        Self::init(cx);
+        Self::start_with(cx, scratch, |setup| {
+            setup.server = server;
+            setup.files = files;
+            setup.requests = requests;
+        })
+    }
+
+    /// Opens it with these stand-ins for the programs of the installation.
+    pub fn open_probed(cx: &mut TestAppContext, scratch: Scratch, probes: Arc<dyn Probes>) -> Self {
+        Self::init(cx);
+        Self::start_with(cx, scratch, |setup| setup.probes = probes)
+    }
+
+    /// Opens it with this answer to which release is the latest.
+    pub fn open_asking(cx: &mut TestAppContext, scratch: Scratch, latest: AskLatest) -> Self {
+        Self::init(cx);
+        Self::start_with(cx, scratch, |setup| setup.latest = latest)
+    }
+
+    /// Prepares the library, as `main` does before it opens the window.
+    fn init(cx: &mut TestAppContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::highlight::register(cx);
             crate::menus::init(cx);
         });
-        Self::start(cx, scratch, server)
     }
 
     /// Starts the IDE as `main` does.
     fn start(cx: &mut TestAppContext, scratch: Scratch, server: Option<Arc<LspClient>>) -> Self {
+        Self::start_with(cx, scratch, |setup| setup.server = server)
+    }
+
+    /// Starts the IDE with a setup that `change` has changed.
+    fn start_with(cx: &mut TestAppContext, scratch: Scratch, change: impl FnOnce(&mut Setup)) -> Self {
         let dialogs = Rc::new(QueuedDialogs::default());
-        let setup = Setup {
+        let mut setup = Setup {
             compiler: None,
             toolchain: None,
             reference: None,
             untitled_folder: scratch.0.join("untitled"),
             documents: scratch.0.clone(),
             data: scratch.0.join("data"),
+            files: Vec::new(),
+            requests: None,
             dialogs: dialogs.clone(),
-            server,
+            probes: crate::health::tests::no_probes(),
+            latest: Arc::new(|| Ok(None)),
+            server: None,
         };
+        change(&mut setup);
         let (session, restored) = Session::open(&setup.data);
         let mut ide = None;
         let window = cx.open_window(size(px(1100.), px(720.)), |window, cx| {
@@ -193,6 +240,13 @@ impl Fixture {
         assert!(self.click_close(cx), "the window closes with no question");
         let scratch = self.kill(cx);
         Self::start(cx, scratch, Some(server))
+    }
+
+    /// [`Fixture::restart`] with these files named on the command line.
+    pub fn restart_named(self, cx: &mut TestAppContext, files: Vec<PathBuf>) -> Self {
+        assert!(self.click_close(cx), "the window closes with no question");
+        let scratch = self.kill(cx);
+        Self::start_with(cx, scratch, |setup| setup.files = files)
     }
 
     /// [`Fixture::restart`] with something done to the folder in between.

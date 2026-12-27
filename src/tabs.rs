@@ -389,28 +389,33 @@ impl Ide {
     /// Shows the file `path`: its tab when it is open, else a new one. A file that cannot be read changes nothing but
     /// the status line.
     pub(super) fn open_file(&mut self, path: PathBuf, jump: Jump, window: &mut Window, cx: &mut Context<Self>) {
+        self.opening_file(path, jump, window, cx).detach();
+    }
+
+    /// [`Ide::open_file`], as a task that ends when the file is shown.
+    fn opening_file(&mut self, path: PathBuf, jump: Jump, window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
         if let Some(ix) = self.tab_of(&path) {
             self.arrive(ix, jump, window, cx);
-            return;
+            return Task::ready(());
         }
         let file = match OnDisk::read(&path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 self.forget(&path);
                 self.say(Status::Problem(format!("{} was not found", path.display())), cx);
-                return;
+                return Task::ready(());
             }
             Err(error) => {
                 self.say(
                     Status::Problem(format!("{} could not be read: {error}", path.display())),
                     cx,
                 );
-                return;
+                return Task::ready(());
             }
         };
         let Some(declared) = self.ask_declared(&path, cx) else {
             self.show_file(path, &file, None, jump, window, cx);
-            return;
+            return Task::ready(());
         };
         cx.spawn_in(window, async move |this, cx| {
             let declared = declared.await;
@@ -418,7 +423,59 @@ impl Ide {
                 this.show_file(path, &file, declared, jump, window, cx);
             });
         })
-        .detach();
+    }
+
+    /// Opens the files the IDE was started with, then those that other IDEs hand to this one, as they come.
+    pub(super) fn open_what_windows_hands_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let named = std::mem::take(&mut self.setup.files);
+        let requests = self.setup.requests.take();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            // What the start has to say, such as a file of the session that is gone, is still said after it.
+            let at_start = this.update(cx, |this, _| match &this.status {
+                Status::Problem(problem) => vec![problem.clone()],
+                _ => Vec::new(),
+            });
+            Self::open_each(&this, named, at_start.unwrap_or_default(), cx).await;
+            let Some(requests) = requests else { return };
+            while let Ok(files) = requests.recv().await {
+                Self::open_each(&this, files, Vec::new(), cx).await;
+                let shown = this.update_in(cx, |_, window, cx| {
+                    cx.activate(true);
+                    window.activate_window();
+                });
+                if shown.is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Opens files one after the other, so that the last one is in front, and then says `problems` and those of the
+    /// files.
+    async fn open_each(
+        this: &WeakEntity<Self>,
+        files: Vec<PathBuf>,
+        mut problems: Vec<String>,
+        cx: &mut AsyncWindowContext,
+    ) {
+        if files.is_empty() {
+            return;
+        }
+        for path in files {
+            let opening = this.update_in(cx, |this, window, cx| {
+                let jump = Jump::leaving(this.here(cx));
+                this.opening_file(path.clone(), jump, window, cx)
+            });
+            let Ok(opening) = opening else { return };
+            opening.await;
+            let _ = this.update(cx, |this, _| match &this.status {
+                Status::Problem(problem) if this.tab_of(&path).is_none() => problems.push(problem.clone()),
+                _ => {}
+            });
+        }
+        if !problems.is_empty() {
+            let _ = this.update(cx, |this, cx| this.say(Status::Problem(problems.join(". ")), cx));
+        }
     }
 
     /// Shows a file that was read, unless it was opened again while the server was asked.

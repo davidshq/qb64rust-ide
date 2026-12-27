@@ -32,6 +32,8 @@ use crate::snippets::{Session as Filling, Snippets};
 // Child modules, so that they reach the window's state without making it public.
 #[path = "help.rs"]
 mod help;
+#[path = "installation.rs"]
+mod installation;
 #[path = "layout.rs"]
 mod layout;
 #[path = "running.rs"]
@@ -263,6 +265,8 @@ pub struct Ide {
     /// The program the last build was of, whose folder the messages' files are named from.
     built: Option<PathBuf>,
     help: Help,
+    /// The page of the check of the installation that is under way.
+    checking: Option<String>,
     _subscriptions: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
@@ -369,6 +373,7 @@ impl Ide {
             arguments: None,
             built: None,
             help,
+            checking: None,
             _subscriptions: Vec::new(),
             _tasks: Vec::new(),
         };
@@ -423,6 +428,7 @@ impl Ide {
                     cx,
                 );
             }
+            this.open_what_windows_hands_over(window, cx);
         });
         ide
     }

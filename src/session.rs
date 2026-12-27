@@ -356,6 +356,17 @@ impl Session {
     }
 }
 
+/// Whether an IDE runs that holds a session in the data folder `data`. The caller holds `opening::starting`: a look
+/// takes a free lock for a moment, and an IDE that starts then would take that session for held.
+pub fn one_runs(data: &Path) -> bool {
+    (1..=SESSIONS).any(|n| {
+        let lock = File::options()
+            .write(true)
+            .open(data.join("sessions").join(n.to_string()).join("lock"));
+        lock.is_ok_and(|lock| matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+    })
+}
+
 /// Locks the session folder `folder`, making it when it is not there. `None` when another IDE holds it.
 fn lock(folder: &Path) -> std::io::Result<Option<File>> {
     std::fs::create_dir_all(folder)?;
@@ -601,12 +612,14 @@ mod tests {
         let scratch = Scratch::new();
         let (mut first, _) = Session::open(&scratch.0);
         first.keep(state(vec![tab("a.bas", 0)]), vec![None]).unwrap();
+        assert!(one_runs(&scratch.0));
         let (mut second, back) = Session::open(&scratch.0);
         assert!(back.tabs.is_empty(), "the second starts without the first one's files");
         second
             .keep(state(vec![tab("b.bas", 0)]), vec![Some("B".into())])
             .unwrap();
         drop((first, second));
+        assert!(!one_runs(&scratch.0));
 
         let other = scratch.0.join("sessions").join("2");
         let (mut session, back) = Session::open(&scratch.0);

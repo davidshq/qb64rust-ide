@@ -1,9 +1,7 @@
 # qb64rust-ide
 
-An IDE for [QB64Rust](https://github.com/davidshq/QB64Rust), for anyone who writes BASIC. Today it is a
-prototype: one window with a menu bar, an editor, a Run button, help beside the code and the errors in one
-place. It is
-native Rust, drawn by
+An IDE for [QB64Rust](https://github.com/davidshq/QB64Rust), for anyone who writes BASIC: one window with a
+menu bar, an editor, a Run button, help beside the code and the errors in one place. It is native Rust, drawn by
 [gpui](https://github.com/zed-industries/gpui) with the code editor of
 [gpui-kit](https://github.com/longbridge/gpui-component).
 
@@ -70,7 +68,11 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   right. The Help menu also opens the contents, every word from A to Z, the tutorial, the cookbook and the topic
   guides. The search box looks through every page as you type, and ◂ and ▸ go back and forward. Hover and
   completion say whether a word comes from QuickBASIC 4.5, QB64pe or QB64Rust (with a `qb64rust` newer than
-  0.10.0). Help, About gives the version and the compiler in use.
+  0.10.0).
+- **About the IDE itself**, in the Help menu. About gives its version, and the compiler in use with its version. **Check
+  the Installation** looks at the compiler, the C++ toolchain, the language server and the help, and builds a small
+  program; for each that fails it says what to do. **Check for a New Version** asks GitHub for the latest release, when it
+  is chosen and at no other time.
 - **Examples can be used**: under each example of a help page are Run this example, Open as a new program, and Put
   it in my program.
 - **Colors and text size**: as Windows, light, dark or classic blue. Ctrl+= and Ctrl+- make the text larger and
@@ -79,6 +81,8 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   bottom. Each opens when it has something
   to show or is chosen in a menu, closes with its ✕ or with Esc, and keeps the size it was given, also after a
   restart. The window opens where it was, and always fits its screen.
+- **Files named on the command line** are opened beside those of the last session. When an IDE runs already, it opens
+  them and comes to the front.
 - **New** (Ctrl+N), **Open** (Ctrl+O), **Open Recent**, **Save** (Ctrl+S), **Save As**, **Save All** and
   **Exit**, in the File menu. A new program can be run before it is saved: it lives in a file of its own in the
   temporary folder until then.
@@ -103,6 +107,9 @@ Then:
 cargo run --release
 ```
 
+`qb64rust-ide --check report.txt` opens no window. It writes what Check the Installation shows into that file, and ends
+with exit code 0 when every part works, else 1.
+
 The first build compiles gpui and takes several minutes. It needs Rust 1.100 or later, which
 `rust-toolchain.toml` pins.
 
@@ -110,7 +117,8 @@ The first build compiles gpui and takes several minutes. It needs Rust 1.100 or 
 
 The IDE keeps its own data in `%LOCALAPPDATA%\qb64rust-ide`: the open files and unsaved text (`sessions\`), the
 recent files (`recent.json`), the versions of the history (`history\`), the scratch program (`scratch\scratch.bas`),
-and each program's command line and console choice (`programs.json`). They stay on this computer. An
+and each program's command line and console choice (`programs.json`). `open\` is where one IDE leaves the names of files
+for another that runs. They stay on this computer. An
 uninstall leaves the folder, so that no work is lost; delete it to remove them. The variable `QB64RUST_IDE_DATA`
 names another folder, for a trial.
 
@@ -160,12 +168,14 @@ The tests cover the server's message format, the reading of the compiler's outpu
 and search, the contrast of the colors, the settings file and the choice of completions.
 
 The window has tests of its own in `src/window_tests.rs`, `src/files_tests.rs`, `src/tools_tests.rs`,
-`src/typing_tests.rs`, `src/running_tests.rs`, `src/help_tests.rs` and `src/settings_tests.rs`.
+`src/typing_tests.rs`, `src/running_tests.rs`, `src/help_tests.rs`, `src/settings_tests.rs`, `src/opening_tests.rs` and
+`src/installation_tests.rs`.
 They open the real window headless, through gpui-kit's test support, and drive it with clicks and keys: the first file holds the menus, the
 panels, Esc, Save, Save As, Open, Problems and Output; the second holds tabs, the session across a restart, changes
 on disk, the history and encodings; the third holds the SUBs list, rename, all uses, quick fixes, format and the
 parameter hint; the fourth holds the help while typing; the fifth holds the Run menu, console programs and the scratch program;
-the sixth holds the help and its examples; the seventh holds the settings, the look and expanding the selection.
+the sixth holds the help and its examples; the seventh holds the settings, the look and expanding the selection; the eighth holds files handed over by Windows;
+the ninth holds About, the check of the installation and the new version.
 They need no `qb64rust` and open no file dialog: the window is given a setup
 with no compiler, dialogs that answer at once and a stand-in for the language server (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
 bar and tab bar still work headless.
@@ -192,6 +202,9 @@ a real Ctrl+S opened the dialog in 202 and 464 ms (2026-12-21).
 QB64Rust's compiler and libqb from its release zip, the reference's pages and the C++ toolchain, 90.7 MB in all,
 and installs them for the current user with no administrator prompt and no network. `installer\README.md` says
 how to build it, how to try it in Windows Sandbox, and what was measured. It is not released yet.
+
+`.github\workflows\release.yml` builds it on GitHub: started by hand it gives a candidate to try, and on a tag it
+publishes the release.
 
 ## License
 

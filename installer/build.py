@@ -1,14 +1,19 @@
-"""Builds the IDE's installer (OpenSpec change installer-trial, design D5).
+"""Builds the IDE's installer (OpenSpec changes installer-trial, design D5, and windows-installer, D2, D9 and D11).
 
 It gathers the IDE's files into target/installer/stage/, unpacks the C++ toolchain, and runs Inno Setup's
-ISCC.exe into target/installer/out/qb64rust-ide-setup.exe:
+ISCC.exe into target/installer/out/qb64rust-ide-<version>-setup.exe:
 
     stage/qb64rust-ide.exe        cargo build --release of this repo
+    stage/LICENSE.txt             this repo's LICENSE
+    stage/THIRD-PARTY-NOTICES.txt the licenses of the libraries in the IDE, made by notices/notices.py
     stage/qb64rust/...            the top folder of QB64Rust's release zip, renamed
     stage/reference/..., stage/guide/...
                                   the help: these folders of QB64Rust's docs at the tag, by git archive
     toolchain-home/<release>/     the toolchain, unpacked by the release's own
                                   `qb64rust toolchain install --from-zip`, installed as {app}/toolchain
+
+installer/qb64rust.json names the QB64Rust release it carries and the SHA-256 of its zip; a zip with another one is
+refused. The IDE's version is the one in Cargo.toml.
 
 The release zip and the toolchain zip are taken from --release-zip and --toolchain-zip, else downloaded into
 target/installer/downloads/<name>/ (kept for the next run). The toolchain's address is read from QB64Rust's
@@ -19,6 +24,7 @@ Usage: python installer/build.py [--release-zip <zip>] [--toolchain-zip <zip>] [
 """
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -28,20 +34,39 @@ import subprocess
 import sys
 import tarfile
 import time
+import tomllib
 import urllib.request
 import zipfile
 from pathlib import Path
 
+from notices import notices
+
 REPO = Path(__file__).resolve().parents[1]
 QB64RUST = REPO.parent / "QB64Rust"
-TAG = "v0.9.0"
-VERSION = TAG.removeprefix("v")
+PINNED = json.loads((REPO / "installer" / "qb64rust.json").read_text(encoding="utf-8"))
+VERSION = PINNED["version"]
+TAG = f"v{VERSION}"
 RELEASE_NAME = f"qb64rust-win-x64-{VERSION}.zip"
 RELEASE_URL = f"https://github.com/davidshq/QB64Rust/releases/download/{TAG}/{RELEASE_NAME}"
 OUT = REPO / "target" / "installer"
 SCRIPT = REPO / "installer" / "qb64rust-ide.iss"
 DOCS = "docs"
 HELP = ("reference", "guide")
+
+
+def ide_version(cargo_toml: str) -> str:
+    """The IDE's version in the text of its Cargo.toml."""
+    return tomllib.loads(cargo_toml)["package"]["version"]
+
+
+def check_sha256(file: Path, pinned: str | None) -> None:
+    """Stops unless `file` has the SHA-256 that installer/qb64rust.json pins."""
+    with file.open("rb") as f:
+        found = hashlib.file_digest(f, "sha256").hexdigest()
+    if pinned is None:
+        raise SystemExit(f"installer/qb64rust.json pins no sha256 yet; {file.name} has {found}")
+    if found != pinned:
+        raise SystemExit(f"{file.name} has the SHA-256 {found}, and installer/qb64rust.json pins {pinned}")
 
 
 def toolchain_url(source: str) -> str:
@@ -136,13 +161,13 @@ def unpack_toolchain(compiler: Path, toolchain_zip: Path, home: Path) -> Path:
     return folders[0]
 
 
-def compile_installer(iscc: Path, defines: dict[str, Path]) -> tuple[Path, float]:
+def compile_installer(iscc: Path, defines: dict[str, Path | str]) -> tuple[Path, float]:
     """Runs ISCC.exe with `defines`, and returns the installer and the seconds it took."""
     args = [str(iscc), "/Q", *(f"/D{name}={path}" for name, path in defines.items())]
     started = time.monotonic()
     subprocess.run([*args, str(SCRIPT)], check=True)
     seconds = time.monotonic() - started
-    installer = defines["Output"] / "qb64rust-ide-setup.exe"
+    installer = Path(defines["Output"]) / f"qb64rust-ide-{defines['Version']}-setup.exe"
     print(f"{installer.name}: {installer.stat().st_size:,} bytes, ISCC.exe took {seconds:.0f} s", flush=True)
     return installer, seconds
 
@@ -155,9 +180,11 @@ def main() -> int:
     parser.add_argument("--iscc")
     args = parser.parse_args()
     iscc = find_iscc(args.iscc)
+    version = ide_version((REPO / "Cargo.toml").read_text(encoding="utf-8"))
 
     downloads = OUT / "downloads"
     release_zip = args.release_zip or download(RELEASE_URL, downloads)
+    check_sha256(release_zip, PINNED["sha256"])
     source = subprocess.run(
         ["git", "-C", str(QB64RUST), "show", f"{TAG}:crates/driver/src/toolchain.rs"],
         capture_output=True, text=True, check=True,
@@ -171,6 +198,8 @@ def main() -> int:
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
     shutil.copy2(REPO / "target" / "release" / "qb64rust-ide.exe", stage / "qb64rust-ide.exe")
+    shutil.copy2(REPO / "LICENSE", stage / "LICENSE.txt")
+    (stage / "THIRD-PARTY-NOTICES.txt").write_text(notices.make(), encoding="utf-8")
     compiler_folder = stage_release(release_zip, stage)
     tar = subprocess.run(
         ["git", "-C", str(QB64RUST), "archive", "--format=tar", TAG, *(f"{DOCS}/{name}" for name in HELP)],
@@ -186,9 +215,10 @@ def main() -> int:
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    installer, seconds = compile_installer(iscc, {"Stage": stage, "Output": out, "ToolchainDir": toolchain})
+    installer, seconds = compile_installer(iscc, {"Version": version, "Stage": stage, "Output": out, "ToolchainDir": toolchain})
 
     record = {
+        "version": version,
         "qb64rust": TAG,
         "ide_exe_bytes": (stage / "qb64rust-ide.exe").stat().st_size,
         "compiler_folder_bytes": folder_bytes(compiler_folder),

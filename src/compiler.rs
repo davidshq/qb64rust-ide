@@ -35,6 +35,21 @@ pub fn find_compiler() -> Option<PathBuf> {
     )
 }
 
+/// Where [`find_compiler`] looked and found nothing, for the user.
+pub fn where_looked() -> String {
+    if let Some(named) = std::env::var_os(COMPILER_VARIABLE) {
+        return format!(
+            "The variable `{COMPILER_VARIABLE}` names `{}`, and there is no such file.",
+            PathBuf::from(named).display()
+        );
+    }
+    let own = ide_folder().unwrap_or_default().join("qb64rust").join(compiler_name());
+    format!(
+        "No `qb64rust` was found. The IDE looked for `{}`, on PATH, and in a folder `QB64Rust` beside its own.",
+        own.display()
+    )
+}
+
 /// [`find_compiler`]'s order, given the variable, the IDE's folder, `PATH` and a checkout of QB64Rust.
 fn choose_compiler(
     named: Option<OsString>,
@@ -230,7 +245,7 @@ pub struct Built {
 
 /// The command that builds `source` with `compiler`, given `toolchain` as `QB64RUST_TOOLCHAIN_ROOT` when there is
 /// one.
-fn build_command(compiler: &Path, toolchain: Option<&Path>, source: &Path) -> Command {
+pub fn build_command(compiler: &Path, toolchain: Option<&Path>, source: &Path) -> Command {
     let mut command = Command::new(compiler);
     command.arg(source).arg("-o").arg(executable_for(source));
     if let Some(folder) = source.parent() {

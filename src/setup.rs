@@ -6,10 +6,14 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::{App, PathPromptOptions, PromptButton, PromptLevel, Window};
+use smol::channel::Receiver;
 
 use crate::compiler;
+use crate::health::{Probes, SystemProbes};
+use crate::new_version::AskLatest;
 
 /// The answer of a file dialog: the path chosen, `None` when the user cancelled, or the dialog's error.
 pub type PathAnswer = Pin<Box<dyn Future<Output = Result<Option<PathBuf>, String>>>>;
@@ -106,8 +110,16 @@ pub struct Setup {
     pub documents: PathBuf,
     /// The folder of the IDE's own data: the session, unsaved text, the history and the settings.
     pub data: PathBuf,
+    /// The files named on the command line, opened beside the session's.
+    pub files: Vec<PathBuf>,
+    /// The files that other IDEs hand to this one, a list for each request.
+    pub requests: Option<Receiver<Vec<PathBuf>>>,
     /// How to ask the user.
     pub dialogs: Rc<dyn Dialogs>,
+    /// How the programs of the installation are asked, for its check and for About.
+    pub probes: Arc<dyn Probes>,
+    /// How the latest release is asked for.
+    pub latest: AskLatest,
     /// What answers in place of a language server in a test.
     #[cfg(test)]
     pub server: Option<std::sync::Arc<crate::lsp_client::LspClient>>,
@@ -127,7 +139,11 @@ impl Setup {
             untitled_folder,
             documents: documents_folder(),
             data: data_folder(),
+            files: Vec::new(),
+            requests: None,
             dialogs: Rc::new(SystemDialogs),
+            probes: Arc::new(SystemProbes),
+            latest: Arc::new(crate::new_version::ask_github),
             #[cfg(test)]
             server: None,
         }

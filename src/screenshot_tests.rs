@@ -95,7 +95,11 @@ fn open(cx: &mut HeadlessAppContext, scratch: &Scratch) -> (AnyWindowHandle, Ent
         untitled_folder: scratch.0.join("untitled"),
         documents: scratch.0.clone(),
         data: scratch.0.join("data"),
+        files: Vec::new(),
+        requests: None,
         dialogs: Rc::new(QueuedDialogs::default()),
+        probes: crate::health::tests::no_probes(),
+        latest: std::sync::Arc::new(|| Ok(None)),
         server: None,
     };
     let (session, restored) = Session::open(&setup.data);

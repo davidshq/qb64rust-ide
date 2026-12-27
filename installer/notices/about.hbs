@@ -1,0 +1,18 @@
+QB64Rust IDE: the licenses of the libraries inside it
+
+The IDE itself is under the MIT license, in LICENSE.txt. The compiler, its library and the C++ toolchain have their own
+notices in the folders qb64rust and toolchain. The help is QB64Rust's, under QB64Rust's license.
+
+qb64rust-ide.exe is built from the libraries below. Each license is followed by the libraries under it, each with the
+address of its source, and then by its text.
+{{#each licenses}}
+
+================================================================================
+{{{name}}} ({{{id}}})
+
+{{#each used_by}}
+    {{{crate.name}}} {{{crate.version}}}  https://crates.io/crates/{{{crate.name}}}/{{{crate.version}}}{{#if crate.repository}}  {{{crate.repository}}}{{/if}}
+{{/each}}
+--------------------------------------------------------------------------------
+{{{text}}}
+{{/each}}

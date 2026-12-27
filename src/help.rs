@@ -20,7 +20,7 @@ use super::{Goal, Ide, RightTab, Status};
 use crate::book::{self, Book, CONTENTS, Example, INDEX, Page, Searched, Target, Use};
 use crate::compiler;
 use crate::edits::Applied;
-use crate::menus::{About, SearchHelp, ShowContents, ShowCookbook, ShowHelp, ShowIndex, ShowTopics, ShowTutorial};
+use crate::menus::{SearchHelp, ShowContents, ShowCookbook, ShowHelp, ShowIndex, ShowTopics, ShowTutorial};
 
 /// The most pages kept to go back to.
 const MOST_KEPT: usize = 50;
@@ -96,8 +96,9 @@ impl Help {
 
     /// Whether the page shown lists what a search found.
     fn shows_search(&self) -> bool {
-        let page = self.shown.as_ref().map(|shown| &shown.page);
-        page.is_some_and(|page| page.address.is_empty() && page.title == "Search")
+        self.shown
+            .as_ref()
+            .is_some_and(|shown| is_message(&shown.page, "Search"))
     }
 }
 
@@ -111,7 +112,37 @@ fn message(title: impl Into<String>, text: String) -> Page {
     }
 }
 
+/// Whether a page is the message with this title, and none of the book's.
+fn is_message(page: &Page, title: &str) -> bool {
+    page.address.is_empty() && page.title == title
+}
+
 impl Ide {
+    /// Opens the Help tab on a message. One with the title of the message shown takes its place.
+    pub(super) fn show_message(&mut self, title: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_page(message(title, text), None, window, cx);
+    }
+
+    /// Gives the message with this title another text, where it is: on the page shown, or among those to go back to. It
+    /// takes no other page away.
+    pub(super) fn update_message(&mut self, title: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let page = message(title, text);
+        if self
+            .help
+            .shown
+            .as_ref()
+            .is_some_and(|shown| is_message(&shown.page, title))
+        {
+            let offset = self.help.scroll.offset();
+            self.lay_out(page, Some(Start::Offset(offset)), window, cx);
+            return;
+        }
+        let left = self.help.back.iter_mut().chain(&mut self.help.forward);
+        for (old, _) in left.filter(|(old, _)| is_message(old, title)) {
+            *old = page.clone();
+        }
+    }
+
     /// F1: the reference page of the word under the cursor, beside the code.
     pub(super) fn show_help(&mut self, _: &ShowHelp, window: &mut Window, cx: &mut Context<Self>) {
         self.open_right(RightTab::Help, cx);
@@ -158,19 +189,6 @@ impl Ide {
             };
             let _ = this.update_in(cx, |this, window, cx| this.show_page(page, None, window, cx));
         }));
-    }
-
-    /// Help, About: the IDE's version and the compiler it uses, beside the code.
-    pub(super) fn about(&mut self, _: &About, window: &mut Window, cx: &mut Context<Self>) {
-        let compiler = match &self.setup.compiler {
-            Some(path) => format!("The compiler is `{}`.", path.display()),
-            None => format!(
-                "No compiler was found: put `qb64rust` on PATH, or name it in the variable `{}`.",
-                compiler::COMPILER_VARIABLE
-            ),
-        };
-        let text = format!("# QB64Rust IDE\n\nVersion {}.\n\n{compiler}", env!("CARGO_PKG_VERSION"));
-        self.show_page(message("About", text), None, window, cx);
     }
 
     /// Help, Contents.
@@ -221,9 +239,9 @@ impl Ide {
             .map(Start::Heading);
         if let Some(shown) = &self.help.shown {
             let same = shown.page == page;
-            // What a search found while its words are typed is one page.
-            let typing = page.title == "Search" && page.address.is_empty() && self.help.shows_search();
-            if !same && !typing {
+            // What a search found while its words are typed is one page, and so is a check before and after its end.
+            let one = page.address.is_empty() && is_message(&shown.page, &page.title);
+            if !same && !one {
                 let left = (shown.page.clone(), self.help.scroll.offset());
                 self.help.back.push(left);
                 if self.help.back.len() > MOST_KEPT {

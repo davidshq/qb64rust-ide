@@ -823,6 +823,8 @@ impl Render for Ide {
             .on_action(cx.listener(Self::open_program))
             .on_action(cx.listener(Self::new_program))
             .on_action(cx.listener(Self::about))
+            .on_action(cx.listener(Self::check_installation))
+            .on_action(cx.listener(Self::check_new_version))
             .on_action(cx.listener(Self::show_contents))
             .on_action(cx.listener(Self::show_index))
             .on_action(cx.listener(Self::show_tutorial))

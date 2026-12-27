@@ -11,9 +11,13 @@ real installer from it. The design is
 |---|---|
 | `qb64rust-ide.iss` | The Inno Setup script |
 | `build.py` | Gathers the files into `target\installer\stage\` and runs Inno Setup's `ISCC.exe` |
+| `qb64rust.json` | The QB64Rust release it carries, and the SHA-256 of its zip. The IDE reads the version too: it is the one it is made for |
+| `notices\` | Makes `THIRD-PARTY-NOTICES.txt`, the licenses of the libraries in the IDE, with `cargo about` |
+| `release.py` | The checks of a release, for `.github\workflows\release.yml` |
 | `sandbox\run.py` | Starts a Windows Sandbox with its network off, and waits for its results |
-| `sandbox\inside.ps1` | Runs inside the sandbox: install, two builds, the IDE's window, uninstall |
-| `test_build.py`, `sandbox\test_run.py` | Unit tests of the two Python scripts |
+| `sandbox\inside.ps1` | Runs inside the sandbox: the runs `install`, `upgrade`, `folder` and `files` |
+| `sandbox\window.ps1` | Its keys, clicks and pictures |
+| `test_build.py`, `test_notices.py`, `test_release.py`, `sandbox\test_run.py` | Unit tests of the Python scripts |
 
 The installer carries the C++ toolchain's files, compressed with the rest, and installs them in the IDE's folder as
 `toolchain\`. The IDE gives that folder to the compiler as `QB64RUST_TOOLCHAIN_ROOT`. `build.py` unpacks the
@@ -24,8 +28,12 @@ the shared `%LOCALAPPDATA%\qb64rust\toolchain`. The user chose B, the one kept, 
 
 It installs for the current user only, with no administrator prompt, into
 `%LOCALAPPDATA%\Programs\QB64RustIDE`. The compiler writes libqb's objects into its own folder at the first
-build, so it cannot live under `Program Files`. The folder's name has no space because QB64Rust 0.9.0's compiler
-fails every build when its own path has one; QB64Rust fixed that after 0.9.0.
+build, so it cannot live under `Program Files`. The user may choose another folder. One in which programs cannot be built
+is refused ("Folders that cannot build" below), and when the profile's own name is the reason, `C:\QB64RustIDE` is
+offered. A folder with other files in it is refused too.
+
+The IDE is added to "Open with" for `.bas` files. A box, not ticked at first, makes it the program that opens them; the
+uninstall puts back what did before.
 
 The uninstall leaves the IDE's data in `%LOCALAPPDATA%\qb64rust-ide`: unsaved text, the open files, and the versions
 of each file. An installer that is run again finds them there. `README.md`, "Settings and data", names what is in it.
@@ -33,15 +41,17 @@ of each file. An installer that is run again finds them there. `README.md`, "Set
 ## Building it
 
 Inno Setup 7 must be installed (`winget install JRSoftware.InnoSetup.7`, which installs it for the current user).
-QB64Rust must be checked out beside this repository, with its tag `v0.9.0`.
+QB64Rust must be checked out beside this repository, with the tag of the version in `qb64rust.json`. `cargo about` must be
+installed; `notices\notices.py` says how. Until QB64Rust 0.11.0 is released, `qb64rust.json` has no SHA-256 and `build.py`
+stops there.
 
 ```
 python installer/build.py
 ```
 
-It downloads `qb64rust-win-x64-0.9.0.zip` from QB64Rust's release page and the llvm-mingw zip from GitHub into
+It downloads `qb64rust-win-x64-<version>.zip` from QB64Rust's release page and the llvm-mingw zip from GitHub into
 `target\installer\downloads\`, and keeps them for the next run. `--release-zip` and `--toolchain-zip` give files
-already downloaded. The installer is `target\installer\out\qb64rust-ide-setup.exe`, and
+already downloaded. The installer is `target\installer\out\qb64rust-ide-<version>-setup.exe`, and
 `target\installer\build.json` holds its size and the sizes of its parts.
 
 ## Trying it in Windows Sandbox
@@ -50,18 +60,30 @@ Windows Sandbox must be turned on (the Windows feature `Containers-DisposableCli
 open.
 
 ```
-python installer/sandbox/run.py
+python installer/sandbox/run.py --setup <installer> install upgrade folder files
 ```
 
-The sandbox opens a window on the desktop while it runs and closes it at the end, in about three minutes. Each
-build inside has a limit of 300 s. The results are in `target\installer\results\install\`: `results.json`,
-`screen.png` (the screen with the IDE open), `install.log`, `build1.txt` and `build2.txt`, and `transcript.txt`.
-`python installer/sandbox/run.py probe` starts a sandbox that only writes one file, to check that Windows Sandbox
-works.
+| Run | What it tries |
+|---|---|
+| `install` | Install, two builds, `--check`, F5 and the tutorial in the IDE, uninstall. Then install and `--check` as a user who is not an administrator |
+| `upgrade` | An install over the trial's 0.9.0, over itself with unsaved text, and again after an uninstall, each with the IDE open |
+| `folder` | Refused: a path with `&`, and a folder with other files, silently and on the page. Taken: a folder with a space |
+| `files` | The box for `.bas` files, files opened with the IDE closed and open, three at once, and the uninstall |
+| `probe` | Only writes one file, to check that Windows Sandbox works |
+
+With no `--setup` it takes the installer that `build.py` made. `upgrade` starts from `--earlier`, else from the trial's
+installer in `target\installer\previous\`. Each run has a sandbox of its own, which opens a window on the desktop and closes
+it at the end. Do not click or type in that window: the run sends keys to the IDE. Each build inside has a limit of 300 s.
+
+The results are in `target\installer\results\<run>\`: `results.json` with each check by its name and the errors, the logs,
+`transcript.txt`, and pictures. `run.py` ends with 1 when a check failed. Three things only a person can judge, in the
+pictures: the tutorial (`tutorial.png`), the installer's message about a folder (`folder-refused.png`), and whether Windows
+asked which program opens a `.bas` file (`first-double-click.png`).
 
 ## Licenses of what goes inside
 
-- The IDE: MIT, this repository's `LICENSE`.
+- The IDE: MIT, this repository's `LICENSE`, installed as `LICENSE.txt`. The libraries in it are named with their licenses
+  and sources in `THIRD-PARTY-NOTICES.txt`.
 - The compiler and libqb: QB64Rust's release zip, with its `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` inside
   `qb64rust\`.
 - The help: QB64Rust's `docs\reference` and `docs\guide`, under its `LICENSE` (MIT). Neither folder nor
@@ -148,6 +170,25 @@ What the trial found:
   who is not an administrator, since the sandbox's user is one (the install log's "Administrative install mode:
   No" shows that no elevation was asked for); the IDE's own Run, which is not driven (the builds use the same
   command it runs).
+
+## Folders that cannot build
+
+Measured on 2026-12-26 with a build of QB64Rust 0.11.0 from before its release (`cf7a748f`). A folder link stood in for the
+IDE's folder, with `qb64rust\` and `toolchain\` in it, and `hello.bas` was built once for each character in its name.
+
+| In the folder's name | Result | The path that fails |
+|---|---|---|
+| `$` | fails | the compiler's and the toolchain's |
+| `&` `;` `=` | fails | the toolchain's |
+| `#` | fails | the compiler's |
+| `é`, which the Windows code page has | fails | the compiler's: clang does not find `common.h` in libqb's folder |
+| `日`, which it does not have | fails | the compiler's; the toolchain's too, measured 2026-12-22 (QB64Rust's `STATUS.md`) |
+| `'` with a space, as in `Jim O'Brien` | fails | not taken apart |
+| `'` without a space | works | |
+| a space, and each of `%` `!` `^` `(` `)` `,` `+` `@` `~` `` ` `` `[` `]` `{` `}` `-` `_` `.`, alone and with a space | works | |
+
+All those that work, together in one name, also passed a build from nothing in a real folder, where libqb was compiled too
+(24 s). So the installer refuses `$`, `&`, `;`, `#`, `=`, `'` and every character that is not ASCII.
 
 ## Checked against the spec `installer`
 
