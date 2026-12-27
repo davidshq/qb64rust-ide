@@ -269,8 +269,8 @@ part is a window over it. The step is §8's.
 | | A local history: each saved version of each file, kept by the IDE without Git, to compare and restore (§6a) | | Built |
 | **Small tools** | The ASCII chart and key codes, the color mixer, a calculator for BASIC expressions, hearing a `PLAY` string and seeing a `DRAW` string, line-number tools, export as HTML, print, the generated C++, converting a QuickBASIC 4.5 binary file | QB64pe's IDE has the first four. `qb64rust --dump cpp` | 6 |
 | **Changes** | What changed since the last save and the last commit, commit, the history of a file | Git, if it is installed. Not designed | 7 |
-| **Getting it** | One installer with the compiler and its C++ toolchain inside; a check for a new version | QB64Rust's release files | 2 |
-| | A health check: the compiler found, the C++ toolchain present, the server running, the help in place, and for each failure what to do (§6a) | `qb64rust toolchain` | 2 |
+| **Getting it** | One installer with the compiler and its C++ toolchain inside; a check for a new version | QB64Rust's release files | Built |
+| | A health check: the compiler found, the C++ toolchain present, the server running, the help in place, and for each failure what to do (§6a) | `qb64rust toolchain` | Built |
 | **Later, from the survey** (§6a) | Prefixes in the command list (`@` a SUB, `:` a line). Each variable's value shown after the line that used it, at a stop. Release notes shown after an update. Sharing a program in one step, as an `.exe` or a web page. A plotter of the numbers a program prints. A spelling check of comments and strings only. A list of the keys that can follow the first key of a chord. Tests rerun on save, with coverage in the margin. A board of builds and test runs by state. A list in `README.md` of what does not work yet | | Later, each placed when its step is planned |
 | **Later, each with a study first** | The form designer (`..\basic-renaissance\09-form-builder.md`). Libraries and packages (QB64Rust's `studies\50`). An assistant. Add-ins (`02-extensions.md`, a draft). Translations of the IDE's own text | | Later |
 
@@ -308,17 +308,12 @@ The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, an
   5,085-line program is no slower than in a one-line program. With 20 files of 2,000 lines open at the last
   close, a debug build answers its first command 0.7 s after the start, against 0.4 to 0.5 s with one file
   (2026-12-23).
-- **Size:** 17,103 lines of Rust in 39 files, tests included (2026-12-26).
-- **Tests:** 315, of which 198 drive the whole window headless (seven files `src\*_tests.rs`, which `README.md`
+- **Size:** 18,974 lines of Rust in 45 files, tests included (2026-12-27).
+- **Tests:** 352, of which 209 drive the whole window headless (nine files `src\*_tests.rs`, which `README.md`
   names), with no `qb64rust` and no file dialog, and one draws it to a picture through wgpu
   (`src\screenshot_tests.rs`). The real server and the file dialogs are still checked by hand.
-- **A rough installer, measured** (the change `installer-trial`, 2026-12-21; `installer\README.md`). Inno
-  Setup 7 builds it, for one user and with no administrator prompt, into `%LOCALAPPDATA%\Programs\QB64RustIDE`,
-  with QB64Rust 0.9.0's release zip unchanged inside. With the toolchain's zip inside (version A) it is 194.7 MB;
-  with the toolchain's files compressed with the rest (version B) it is 90.7 MB. In Windows Sandbox, with no
-  network, B installed in 66 to 69 s and A in 34 s; the first build took about 30 s and the next one about 1 s;
-  B uses 548 MB of disk. The IDE's window opened in 2 to 3 s. B is the one kept (`docs\DECISIONS.md`,
-  2026-12-22).
+- **The Windows installer** (the change `windows-installer`): 92.1 MB, with QB64Rust 0.11.0, its C++ toolchain and the
+  help inside. `installer\README.md` says what it does and what was measured.
 
 ## 8. The order to build it
 
@@ -353,8 +348,7 @@ After step 5 we try the day's work of §3.
 | 7 | `help-and-learning` | The reference's contents, index and search, the tutorial, the cookbook, the topic guides, examples that run and go into the program, where each word comes from. Done |
 | 8 | `look-and-settings` | The light, dark and classic blue themes, font size, the IDE's own settings, expanding the selection. Done |
 
-Changes 7 and 8 rest on answers of QB64Rust's language server that are newer than its release 0.10.0. The installer
-needs a release that has them.
+Changes 7 and 8 rest on answers of QB64Rust's language server that its release 0.11.0 has.
 
 **What stays after the writing:** the user's time to look at each screen, likely twice; a build and a test
 run of the IDE at each release; gpui and `gpui-component` to keep current, while gpui is still before 1.0;
@@ -446,14 +440,9 @@ steps 2 and 3, which is question 5.
 - Whether `qb64rust --coverage` gives counts per line in a form the IDE can read as they are.
 - Whether `gpui-component` has a menu bar, tabs, a split view, a rename box and a parameter hint.
 - Whether a debug session over `qb64rust dap` can be driven from gpui. Nothing was tried.
-- What Windows SmartScreen shows for a downloaded copy of the installer, and an install by a user who is not an
-  administrator (Windows Sandbox's user is one). Why one of three sandbox runs of version B stalled in its first
-  build (`installer\README.md`).
-- A build by a real Windows user whose profile path has a space. The install folder, the untitled programs and
-  Documents are all under the profile, and QB64Rust 0.9.0 fails on a space in its own path and in the program's
-  folder. Both are fixed in QB64Rust since 2026-12-22, and builds under a folder `C:\Users\Jane Doe` passed in
-  Windows Sandbox with that compiler. Step 2 needs a release with both fixes (`installer\README.md`).
-- Run pressed in an installed IDE. The sandbox runs start the compiler themselves (`installer\README.md`).
+- What a browser says while it downloads the installer, and whether Smart App Control blocks it. Why one of the
+  trial's sandbox runs stalled in its first build (`docs\archived\devnotes-completed.md`).
+- A build by a real Windows user whose profile path has a space. An install into a folder with a space builds.
 - How long a build takes after the first one, as the user of the IDE sees it.
 - QB64pe's key for help.
 - The server and a build on Linux. macOS at all.
