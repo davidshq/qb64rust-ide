@@ -6,14 +6,14 @@ menu bar, an editor, a Run button, help beside the code and the errors in one pl
 [gpui-kit](https://github.com/longbridge/gpui-component).
 
 It began as the prototype that QB64Rust's study 72 ("An IDE of our own", in its `docs/studies/archive/`)
-recommends, and it answered that study's questions. It has no release yet. Who the IDE is for, what it looks
+recommends, and it answered that study's questions. Who the IDE is for, what it looks
 like, its whole feature list and the order it is built in: `docs/studies/01-the-ide.md`, with mockups in
 `docs/studies/01-mockups/index.html`. Its decisions: `docs/DECISIONS.md`.
 
 ## What it does
 
 - **Edit** programs, with line numbers, folding, and colors for each kind of word. The colors come from QB64Rust's
-  language server and need a `qb64rust` newer than 0.10.0; without it the code is plain. Each open
+  language server and need `qb64rust` 0.11.0 or later; without it the code is plain. Each open
   file has a tab, shown when there are two or more. Ctrl+Tab and Ctrl+Shift+Tab go through them, Ctrl+W
   closes one, and Ctrl+Shift+T opens the last closed one again.
 - **Nothing typed is lost.** Closing the IDE asks nothing: the next start brings back the open files, their
@@ -44,8 +44,8 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   Tab goes through its places. The closing line and these blocks need a `qb64rust` newer than 0.9.0. A setting tidies
   each line as the cursor leaves it ("Settings and data" below).
 - **Expand Selection** (Shift+Alt+Right) selects the word, the expression, the statement and the block around the
-  cursor, one step at each press. **Shrink Selection** (Shift+Alt+Left) takes a step back. They need a `qb64rust`
-  newer than 0.10.0.
+  cursor, one step at each press. **Shrink Selection** (Shift+Alt+Left) takes a step back. They need `qb64rust`
+  0.11.0 or later.
 - **Moving around**, in the Search menu: Find, Replace, Find All Uses (Shift+F12), Go to Line (Ctrl+G), and Go Back
   and Go Forward (Alt+Left and Alt+Right) through the places jumped from. View, SUBs (Ctrl+Shift+O) lists every SUB
   and FUNCTION of the open programs, with a box to find one by typing.
@@ -67,8 +67,8 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 - **Help** (F1 or the button): the language reference's page of the word under the cursor, in the panel on the
   right. The Help menu also opens the contents, every word from A to Z, the tutorial, the cookbook and the topic
   guides. The search box looks through every page as you type, and ◂ and ▸ go back and forward. Hover and
-  completion say whether a word comes from QuickBASIC 4.5, QB64pe or QB64Rust (with a `qb64rust` newer than
-  0.10.0).
+  completion say whether a word comes from QuickBASIC 4.5, QB64pe or QB64Rust (with `qb64rust` 0.11.0
+  or later).
 - **About the IDE itself**, in the Help menu. About gives its version, and the compiler in use with its version. **Check
   the Installation** looks at the compiler, the C++ toolchain, the language server and the help, and builds a small
   program; for each that fails it says what to do. **Check for a New Version** asks GitHub for the latest release, when it
@@ -87,7 +87,25 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   **Exit**, in the File menu. A new program can be run before it is saved: it lives in a file of its own in the
   temporary folder until then.
 
-## Running it
+## Installing it
+
+For Windows 11 on a 64-bit Intel or AMD processor. Download `qb64rust-ide-<version>-setup.exe` from the
+[newest release](https://github.com/davidshq/qb64rust-ide/releases/latest) and start it. It installs for you alone,
+asks for no administrator, and brings the compiler and its C++ toolchain, so nothing else is needed.
+
+**The installer is not signed**, so Windows may stop it with "Windows protected your PC". More info and then Run
+anyway start it. Smart App Control, which some Windows 11 machines have turned on, may block it with no way past.
+
+Before that you can check that the file is the one that was released. In PowerShell:
+
+```
+Get-FileHash qb64rust-ide-<version>-setup.exe
+```
+
+The hash must be the one in the file `qb64rust-ide-<version>-setup.exe.sha256` of the same release. Capital and small
+letters count as the same.
+
+## Running it from source
 
 It needs a built `qb64rust` and, for help, QB64Rust's reference and guide. It looks for them in this order:
 
@@ -201,7 +219,7 @@ a real Ctrl+S opened the dialog in 202 and 464 ms (2026-12-21).
 `installer\` builds a Windows installer with Inno Setup 7: `python installer/build.py`. It holds the IDE,
 QB64Rust's compiler and libqb from its release zip, the reference's pages and the C++ toolchain, 90.7 MB in all,
 and installs them for the current user with no administrator prompt and no network. `installer\README.md` says
-how to build it, how to try it in Windows Sandbox, and what was measured. It is not released yet.
+how to build it, how to try it in Windows Sandbox, and what was measured.
 
 `.github\workflows\release.yml` builds it on GitHub: started by hand it gives a candidate to try, and on a tag it
 publishes the release.

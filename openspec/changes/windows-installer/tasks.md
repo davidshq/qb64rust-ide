@@ -5,12 +5,15 @@ that no other session's is running. They come once, in group 7, except where a t
 
 ## 1. QB64Rust 0.11.0
 
-- [ ] 1.1 Check QB64Rust's tag `v0.11.0` (design D1): its release has `qb64rust-win-x64-0.11.0.zip`, and the `qb64rust.exe`
+- [x] 1.1 Check QB64Rust's tag `v0.11.0` (design D1): its release has `qb64rust-win-x64-0.11.0.zip`, and the `qb64rust.exe`
   in it answers `initialize` with semantic tokens, selection ranges, typing help and rename, and names a word's origin in a
   hover. Verify by the server's own answers, recorded here. Stop the change if one is missing
-- [ ] 1.2 Write `installer\qb64rust.json`, and let `build.py` read the version, the tag and the SHA-256 from it (design D2);
+  - Asked on 2026-12-27, `qb64rust.exe` 0.11.0 of that zip answered `initialize` with every capability in `NEEDED` of
+    `src\health.rs`. It answered semantic tokens, selection ranges, typing help, rename, references, the parameter hint,
+    format and symbols for a small program, and its hover on `PRINT` ends with "From QuickBASIC 4.5."
+- [x] 1.2 Write `installer\qb64rust.json`, and let `build.py` read the version, the tag and the SHA-256 from it (design D2);
   verify by `installer\test_build.py`: a zip with another hash is refused
-- [ ] 1.3 Run the IDE's window by hand against that `qb64rust.exe` through gpui-kit's driver: colors, Expand Selection, a
+- [x] 1.3 Run the IDE's window by hand against that `qb64rust.exe` through gpui-kit's driver: colors, Expand Selection, a
   hover's origin; verify by screenshots
 
 ## 2. The folder and the install over an older version
@@ -53,7 +56,7 @@ that no other session's is running. They come once, in group 7, except where a t
 
 - [x] 6.1 Make `THIRD-PARTY-NOTICES.txt` with `cargo about`, with the source of the MPL-2.0 crates and the Lucide icons
   (design D9), and stage it with `LICENSE`; verify by a test that every crate of `cargo tree -e normal` for Windows is named
-- [ ] 6.2 Write `CHANGELOG.md` with the first version, and bring the words "prototype" and "not released yet" in `README.md`
+- [x] 6.2 Write `CHANGELOG.md` with the first version, and bring the words "prototype" and "not released yet" in `README.md`
   and `Cargo.toml` up to date; verify by reading both
 - [ ] 6.3 Say in `README.md` how to install, what SmartScreen shows and how to compare the SHA-256; verify against what 7.4
   finds
@@ -62,7 +65,7 @@ that no other session's is running. They come once, in group 7, except where a t
 
 ## 7. The candidate
 
-- [ ] 7.1 Run `cargo fmt --check`, `cargo clippy --all-targets`, `cargo test` and the Python tests; verify all end clean
+- [x] 7.1 Run `cargo fmt --check`, `cargo clippy --all-targets`, `cargo test` and the Python tests; verify all end clean
 - [ ] 7.2 Ask the user to push the branch, then start the workflow by hand and fetch its installer; verify that it published
   nothing and that no private path is in any file
 - [ ] 7.3 Write the runs `install`, `upgrade`, `folder` and `files` of design D12 and run them on that installer; verify by

@@ -42,8 +42,7 @@ of each file. An installer that is run again finds them there. `README.md`, "Set
 
 Inno Setup 7 must be installed (`winget install JRSoftware.InnoSetup.7`, which installs it for the current user).
 QB64Rust must be checked out beside this repository, with the tag of the version in `qb64rust.json`. `cargo about` must be
-installed; `notices\notices.py` says how. Until QB64Rust 0.11.0 is released, `qb64rust.json` has no SHA-256 and `build.py`
-stops there.
+installed; `notices\notices.py` says how.
 
 ```
 python installer/build.py
