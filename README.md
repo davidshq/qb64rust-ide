@@ -105,6 +105,8 @@ Get-FileHash qb64rust-ide-<version>-setup.exe
 The hash must be the one in the file `qb64rust-ide-<version>-setup.exe.sha256` of the same release. Capital and small
 letters count as the same.
 
+Close the IDE before you uninstall it. An open one goes on running, and two of its files stay in its folder.
+
 ## Running it from source
 
 It needs a built `qb64rust` and, for help, QB64Rust's reference and guide. It looks for them in this order:
@@ -217,7 +219,7 @@ a real Ctrl+S opened the dialog in 202 and 464 ms (2026-12-21).
 ## Installer
 
 `installer\` builds a Windows installer with Inno Setup 7: `python installer/build.py`. It holds the IDE,
-QB64Rust's compiler and libqb from its release zip, the reference's pages and the C++ toolchain, 90.7 MB in all,
+QB64Rust's compiler and libqb from its release zip, the help and the C++ toolchain, 92.1 MB in all,
 and installs them for the current user with no administrator prompt and no network. `installer\README.md` says
 how to build it, how to try it in Windows Sandbox, and what was measured.
 

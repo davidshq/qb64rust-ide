@@ -16,7 +16,3 @@ removed; its record is the commit.
 - **A terminal panel** (user, 2026-12-21: "leave it out for now, add to todo"): a command prompt inside the
   IDE. Left out until someone asks for it. It needs a place in the layout of `studies\01-the-ide.md` §5,
   since the bottom panel holds only lists that point into the code (rule 7).
-- **Build the installer with the whole help and try it** (from the change `help-and-learning`, task 4.2). Build it
-  with `python installer/build.py`, install it in Windows Sandbox and open the tutorial there. Then bring the size
-  table of `installer\README.md` up to date. It needs a QB64Rust release newer than 0.10.0, for the colors and for
-  where each word comes from.
