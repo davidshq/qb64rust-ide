@@ -72,7 +72,8 @@ stopped or not.
 ### Requirement: A breakpoint shows where the program can stop
 
 When the program cannot stop on a breakpoint's line, such as a remark, but can on a later one, the mark SHALL move there. A
-breakpoint that the running program does not have SHALL be shown hollow until the program ends.
+breakpoint that the running program does not have SHALL be shown hollow until the program ends. So SHALL every breakpoint
+while a program runs without the debugger.
 
 #### Scenario: A remark
 - **WHEN** line 2 is a remark with a breakpoint, line 4 is the next statement, and the program is started with F5
@@ -81,3 +82,7 @@ breakpoint that the running program does not have SHALL be shown hollow until th
 #### Scenario: Another program's file
 - **WHEN** `other.bas` has a breakpoint and `game.bas` runs
 - **THEN** the mark in `other.bas` is hollow, and is filled again when `game.bas` has ended
+
+#### Scenario: Without the debugger
+- **WHEN** `game.bas` has a breakpoint and the user starts it with Ctrl+F5
+- **THEN** the mark is hollow, and is filled again when the program has ended

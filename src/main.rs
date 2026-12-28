@@ -21,6 +21,7 @@ mod edits;
 mod files;
 #[cfg(test)]
 mod files_tests;
+mod folding;
 mod health;
 #[cfg(test)]
 mod help_tests;

@@ -298,7 +298,9 @@ fn a_program_runs_without_a_debugger_that_cannot_start(cx: &mut TestAppContext) 
         let game = Game::open_with(cx, move |debugger| {
             debugger.answer(command, |_| Err("there is no lldb-dap".into()));
         });
+        f9(&game.fixture, cx, 5);
         game.start_exe(cx, shell(), First::Breakpoint);
+        assert_eq!(game.margin(cx), "5○", "it stops at none");
         let status = game.status(cx);
         assert!(
             status.ends_with("without the debugger: there is no lldb-dap"),
@@ -312,7 +314,31 @@ fn a_program_runs_without_a_debugger_that_cannot_start(cx: &mut TestAppContext) 
         type_line(&game.fixture, cx, "exit");
         wait(&game.fixture, cx, |fixture, cx| !shown(fixture, cx, "stop"));
         assert!(game.status(cx).ends_with("ended"));
+        assert_eq!(game.margin(cx), "5●");
     }
+}
+
+#[gpui_kit::test]
+fn breakpoints_are_hollow_while_a_program_runs_without_the_debugger(cx: &mut TestAppContext) {
+    let game = Game::open(cx);
+    f9(&game.fixture, cx, 5);
+    // The end of a build made to run, as Ctrl+F5's.
+    let built = Built {
+        executable: Some(shell()),
+        messages: Vec::new(),
+        output: String::new(),
+    };
+    game.fixture.with(cx, |window, cx| {
+        game.fixture
+            .ide
+            .update(cx, |ide, cx| ide.finish_build(built, window, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(game.margin(cx), "5○");
+    f9(&game.fixture, cx, 7);
+    assert_eq!(game.margin(cx), "5○ 7○");
+    game.press(cx, "shift-f5");
+    assert_eq!(game.margin(cx), "5● 7●");
 }
 
 #[gpui_kit::test]

@@ -10,6 +10,7 @@ What changed in QB64Rust IDE. Each version carries its own copy of the compiler;
   and change a value. Ctrl+F5 runs without the debugger.
 - F5 leaves a larger program than before, built for the debugger. For one you give to others, use Build Only.
 - Check the Installation also tries the debugger.
+- The arrows beside the code fold whole blocks: a SUB, a loop, an IF, a CASE. Before, they stood beside the wrong lines.
 - After Stop was chosen in the menu for a console program, the keys work again. Before, none did until a click in the code.
 
 ## 0.1.0

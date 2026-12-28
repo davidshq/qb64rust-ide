@@ -180,6 +180,7 @@ impl Ide {
             self.breakpoints.clip(&path, text.split('\n').count());
         }
         let margin = Rc::new(Margin::default());
+        let document = self.client.clone().map(Document::new);
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(window, cx)
                 .language(crate::highlight::LANGUAGE)
@@ -191,6 +192,7 @@ impl Ide {
                 })
                 .soft_wrap(false)
                 .default_value(text.to_string());
+            state.set_highlighter_factory(crate::folding::highlighter(document.clone()), cx);
             // It stays until the editor is dropped.
             state.create_line_decorations_collection(margin.clone(), cx);
             state
@@ -222,7 +224,6 @@ impl Ide {
             this.hint_follows(id, cx);
             this.cursor_moved(id, window, cx);
         });
-        let document = self.client.clone().map(Document::new);
         // Also without a server, for the values of a stopped program.
         let hover = CodeHover {
             document: document.clone(),

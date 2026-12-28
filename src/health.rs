@@ -44,8 +44,9 @@ const SCANNER: &str = "A virus scanner may have stopped it. Look at its list of 
      your programs.";
 
 /// What the IDE needs of the language server, by the name in its capabilities, and what does not work without it.
-const NEEDED: [(&str, &str); 12] = [
+const NEEDED: [(&str, &str); 13] = [
     ("semanticTokensProvider", "the colors of the code"),
+    ("foldingRangeProvider", "folding"),
     ("selectionRangeProvider", "Expand Selection and Shrink Selection"),
     (
         "documentOnTypeFormattingProvider",

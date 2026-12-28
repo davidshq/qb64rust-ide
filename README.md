@@ -190,8 +190,6 @@ names it.
   shows the line.
 - An Immediate tab, for a statement or an expression typed at a stopped program. Watch takes names only.
 - The examples on the help's pages have no colors.
-- There is no Tree-sitter grammar for QB64. The editor paints colors and error underlines only for a language with
-  a grammar, so `qb64` borrows gpui-kit's JSON grammar with no highlights of its own.
 - The first build's toolchain download. If the C++ toolchain is missing, the build's error says so; run
   `qb64rust toolchain install` once.
 - Linux: it builds and its window opens in WSL (Ubuntu 24.04), but the server and a build have not been tried

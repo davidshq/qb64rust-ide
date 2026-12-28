@@ -7,7 +7,8 @@ publish = false
 description = "An IDE for QB64Rust, native Rust on gpui"
 
 [dependencies]
-# One dependency for the window, the controls and the code editor. `tree-sitter` is the feature the editor needs.
+# One dependency for the window, the controls and the code editor. Without the feature `tree-sitter`
+# the themes lose the background of the code.
 gpui-kit = { version = "1", features = ["tree-sitter"] }
 # The same version gpui-kit's editor traits speak; `proposed` holds the inline completion types they name.
 lsp-types = { version = "0.97", features = ["proposed"] }
@@ -15,11 +16,6 @@ anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smol = "2"
-# The editor paints colors and error underlines only for a language with a tree-sitter grammar. There is no BASIC
-# grammar, so `qb64` borrows the JSON one gpui-kit already builds in, with no highlights (`highlight::register`).
-# Same versions as gpui-kit's, so nothing new is built.
-tree-sitter = "0.27"
-tree-sitter-json = "0.24"
 # Where the user's Documents folder is: on Windows the known folder, which OneDrive may have moved. Already built
 # for gpui-kit.
 dirs = "6"

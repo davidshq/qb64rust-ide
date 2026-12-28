@@ -5,6 +5,9 @@ use gpui_kit::component::input::{GutterColumn, InputHitArea};
 use gpui_kit::test::{TestEventExt, TestWindowExt};
 use gpui_kit::{MouseButton, Pixels, Point, TestAppContext, point, px};
 
+use serde_json::json;
+
+use crate::lsp_client::StandIn;
 use crate::window_tests::{Fixture, SAVE};
 
 /// Eight lines, the last six a block that folds.
@@ -85,15 +88,22 @@ fn a_click_in_the_margin_leaves_the_cursor(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_click_on_a_fold_icon_sets_none(cx: &mut TestAppContext) {
-    let fixture = Fixture::open(cx);
-    // The grammar the editor folds by is JSON's.
-    fixture.open_file(cx, "game.bas", "{\n\"a\": 1,\n\"b\": 2\n}\n");
-    click_beside(&fixture, cx, 1, GutterColumn::FoldIcons);
+    let (client, server) = StandIn::client();
+    server.answer("textDocument/foldingRange", json!([{ "startLine": 2, "endLine": 6 }]));
+    let fixture = Fixture::open_with(cx, Some(client));
+    fixture.open_file(cx, "game.bas", EIGHT);
+    // The icon is drawn beside the cursor's line.
+    go_to_line(&fixture, cx, 3);
+    click_beside(&fixture, cx, 3, GutterColumn::FoldIcons);
     assert_eq!(margin(&fixture, cx), "");
-    let hidden = fixture.with(cx, |_, cx| {
-        fixture.ide.read(cx).editor().read(cx).row_bounds(1).is_none()
-    });
-    assert!(hidden, "the block is folded");
+    let shown = |line: usize, cx: &mut TestAppContext| {
+        fixture.with(cx, |_, cx| {
+            let editor = fixture.ide.read(cx).editor().read(cx);
+            editor.row_bounds(line - 1).is_some()
+        })
+    };
+    let lines: Vec<usize> = (1..=8).filter(|line| shown(*line, cx)).collect();
+    assert_eq!(lines, [1, 2, 3, 8], "the block is folded, and its last line stays");
 }
 
 #[gpui_kit::test]

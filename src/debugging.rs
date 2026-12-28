@@ -346,13 +346,21 @@ impl Ide {
             Ok(program) => {
                 running.started(program);
                 self.status = Status::Undebugged(name, why.to_string());
-                self.breakpoints.hollow(|_| false);
+                self.hollow_without_debugger();
                 cx.notify();
             }
             Err(error) => {
                 self.program_gone(ix, String::new(), window, cx);
                 self.say(Status::Problem(format!("The program did not start: {error}")), cx);
             }
+        }
+    }
+
+    /// Shows the breakpoints while no program is debugged: hollow as long as one runs, since it stops at none.
+    pub(super) fn hollow_without_debugger(&mut self) {
+        if self.session().is_none() {
+            let runs = !self.programs.is_empty();
+            self.breakpoints.hollow(|_| runs);
         }
     }
 
@@ -430,7 +438,6 @@ impl Ide {
 
     /// The debugged program is gone from the list: nothing of it is shown any more.
     pub(super) fn session_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.breakpoints.hollow(|_| false);
         self.close_stop_panels(cx);
         self.values_are_gone(window, cx);
         cx.notify();
@@ -577,6 +584,7 @@ impl Ide {
                 self.breakpoints.hollow_in(path);
             }
         }
+        self.hollow_without_debugger();
         self.keep_soon(cx);
         cx.notify();
     }

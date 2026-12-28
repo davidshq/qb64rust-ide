@@ -5634,8 +5634,6 @@ dependencies = [
  "sha2",
  "similar",
  "smol",
- "tree-sitter",
- "tree-sitter-json",
  "windows-sys 0.61.2",
 ]
 

@@ -342,6 +342,7 @@ impl Ide {
             typed: Vec::new(),
             quiet: 0,
         });
+        self.hollow_without_debugger();
         if piped {
             self.console = Some((id, ConsoleText::default()));
             self.program_input
@@ -434,6 +435,7 @@ impl Ide {
         if gone.debug.is_some() {
             self.session_over(window, cx);
         }
+        self.hollow_without_debugger();
         cx.notify();
     }
 

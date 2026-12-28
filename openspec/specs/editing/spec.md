@@ -53,6 +53,20 @@ not say it, the code SHALL have no colors.
 - **WHEN** the program has a SUB `Show` and calls it
 - **THEN** both are drawn in the color of functions, and a variable is drawn in the color of plain text
 
+### Requirement: Blocks fold
+
+An arrow beside the first line of a block SHALL fold it, and unfold it again. A folded block SHALL show its first line and
+the line that closes it. Which blocks there are SHALL come from the language server. While the user types, the arrows SHALL
+stay beside their lines. Without the server nothing SHALL fold.
+
+#### Scenario: A SUB
+- **WHEN** the user clicks the arrow beside `SUB Show`
+- **THEN** the lines between `SUB Show` and its `END SUB` are hidden, and these two are shown
+
+#### Scenario: A line added above
+- **WHEN** a loop is folded and the user adds a line above it
+- **THEN** the loop is still folded, and its arrow is beside its `FOR`
+
 ### Requirement: The server's absence is said
 
 When `qb64rust` is not found or its language server does not start, the IDE SHALL still open and edit, and
