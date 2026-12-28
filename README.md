@@ -186,7 +186,8 @@ names it.
 
 - Pause while a program waits, in `_LIMIT`, `_DELAY`, `SLEEP` or `INPUT`, stops it but shows no line and no values. Most
   programs with a window wait in `_LIMIT` nearly all the time. A breakpoint in their loop, which can be set while they run,
-  does stop them at its line. The cause is in QB64Rust's debug adapter (`qb64rust dap`).
+  does stop them at its line. The cause is in the debug adapter of QB64Rust 0.11.0 (`qb64rust dap`); its next release
+  shows the line.
 - An Immediate tab, for a statement or an expression typed at a stopped program. Watch takes names only.
 - The examples on the help's pages have no colors.
 - There is no Tree-sitter grammar for QB64. The editor paints colors and error underlines only for a language with

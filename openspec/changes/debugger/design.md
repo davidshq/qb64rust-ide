@@ -19,7 +19,7 @@ toolchain's `lldb-dap` and shows a debug build in BASIC's terms. Its spec is QB6
 | From starting the adapter to the program's start | 0.7 to 1.1 s |
 | A step, with the stack and the variables read | about 0.01 s |
 | A breakpoint set while the program runs, and Pause | both stop it within about 0.1 s |
-| Pause while the program waits in `_LIMIT`, `_DELAY`, `SLEEP` or `INPUT` | it stops, but **the adapter gives no line**, and a step from there gives none either |
+| Pause while the program waits in `_LIMIT`, `_DELAY`, `SLEEP` or `INPUT`, with 0.11.0 | it stops, but **the adapter gives no line**, and a step from there gives none either |
 | A breakpoint on a remark | the adapter answers with the line it chose, a later one |
 | Input typed on the started process's pipe | the program's `INPUT` reads it |
 | `disconnect` with `terminateDebuggee` | the program is gone in 0.1 s, and its file can be deleted at once |
@@ -132,9 +132,9 @@ a session directly. So the IDE is whole after each group of tasks, and each can 
 - **Pause shows no line while the program waits**, as most programs with a window do nearly all the time. The adapter runs
   `lldb` through `lldb-server`, and `lldb` then knows none of Windows' DLLs, so it finds no way from the wait back to the
   BASIC line. Without `lldb-server` it does (measured), but then loses the end of a step now and then, which is why
-  QB64Rust uses it. → The status line says that the program stopped outside its own lines, and the old values stay dimmed.
-  The remedy is a change in QB64Rust: `lldb-server` lists the DLLs with their addresses (`qXfer:libraries:read`,
-  measured), and the adapter can give them to `lldb`. QB64Rust's `docs\todo\someday\tools.md` holds it.
+  QB64Rust uses it. → The status line says that the program stopped outside its own lines and that a breakpoint stops it at
+  one, and the old values stay dimmed. QB64Rust's adapter finds the line from the first release after 0.11.0: it gives
+  `lldb` the few DLLs that a wait goes through (`crates\dap\src\waits.rs` there). The IDE needs no change for it.
 - **A stop needs more stack than Windows gives a main thread**, in a debug build of the IDE: about 1.2 MB, where it gets 1.
   → `build.rs` asks for 8 MB, as on Linux.
 - **An executable given to others after F5 is the debug build**, twice as large for a small program. → `README.md` says to

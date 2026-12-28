@@ -534,6 +534,18 @@ fn pause_stops_a_running_program(cx: &mut TestAppContext) {
     assert!(!shown(&game.fixture, cx, "pause"));
 }
 
+#[gpui_kit::test]
+fn a_pause_with_no_line_says_how_to_stop_at_one(cx: &mut TestAppContext) {
+    let game = Game::open(cx);
+    game.start(cx);
+    game.fixture.with(cx, |window, cx| window.click("pause", cx));
+    game.stop_for(cx, "pause", &[]);
+    assert_eq!(
+        game.status(cx),
+        "Stopped outside the program's own lines. Set a breakpoint and continue to stop at a line"
+    );
+}
+
 // Breakpoints while the program runs.
 
 #[gpui_kit::test]

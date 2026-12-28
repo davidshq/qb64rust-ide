@@ -310,8 +310,8 @@ installer of step 2, and the debugger of step 3 without its Immediate tab
   5,085-line program is no slower than in a one-line program. With 20 files of 2,000 lines open at the last
   close, a debug build answers its first command 0.7 s after the start, against 0.4 to 0.5 s with one file
   (2026-12-23).
-- **Size:** 24,656 lines of Rust in 54 files, tests included (2026-12-27).
-- **Tests:** 427, of which 257 drive the whole window headless (eleven files `src\*_tests.rs`, which `README.md`
+- **Size:** 24,670 lines of Rust in 54 files, tests included (2026-12-27).
+- **Tests:** 428, of which 258 drive the whole window headless (eleven files `src\*_tests.rs`, which `README.md`
   names), with no `qb64rust` and no file dialog, and some draw it to a picture through wgpu
   (`src\screenshot_tests.rs`). The real server, the real debugger and the file dialogs are still checked by hand.
 - **The Windows installer** (the change `windows-installer`): 92.1 MB, with QB64Rust 0.11.0, its C++ toolchain and the

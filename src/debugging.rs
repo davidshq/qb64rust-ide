@@ -717,7 +717,9 @@ impl Ide {
             };
             format!("Stopped at {name}, line {}, {}{changed}", now.line + 1, frame.place())
         });
-        let place = place.unwrap_or_else(|| "Stopped outside the program's own lines".into());
+        let place = place.unwrap_or_else(|| {
+            "Stopped outside the program's own lines. Set a breakpoint and continue to stop at a line".into()
+        });
         let says = match error {
             Some(error) => format!("{error}. {place}"),
             None => place,
