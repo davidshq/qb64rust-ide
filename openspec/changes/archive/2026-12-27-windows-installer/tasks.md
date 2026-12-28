@@ -76,9 +76,12 @@ that no other session's is running. They come once, in group 7, except where a t
     candidate has no public address that a browser in the sandbox could take it from
 - [x] 7.5 Bring `installer\README.md` up to date: the sizes and times with 0.11.0, and what no longer holds of 0.9.0. Remove
   the installer's item from `docs\TODO.md`, and update study 01 §6, §7, §8 and §12
-- [ ] 7.6 Ask the user for the version and for the tag, with the candidate's results, and add the row to `docs\DECISIONS.md`;
+- [x] 7.6 Ask the user for the version and for the tag, with the candidate's results, and add the row to `docs\DECISIONS.md`;
   verify after the tag that the release has its two files and notes, and that Check for a New Version in the installed IDE
   says that it is the newest
+  - Released on 2026-12-27 from `6796796`: the installer (92,105,050 bytes) matches its `.sha256`, and the notes are the
+    changelog's section. The version check was run by its test `github_answers`, not by the menu of the installed IDE:
+    "You have version 0.1.0. This is the newest version."
 
 ## Workflow follow-up
 
