@@ -1,6 +1,6 @@
-//! The check of the installation: the compiler, the C++ toolchain, the language server, the help and a small build, each
-//! with what to do when it fails (design D7 of the OpenSpec change `windows-installer`). Nothing here knows about the
-//! window, which shows the report as a page; `--check` writes it to a file.
+//! The check of the installation: the compiler, the C++ toolchain, the language server, the debugger, the help and a small
+//! build, each with what to do when it fails (design D7 of the OpenSpec change `windows-installer`). Nothing here knows
+//! about the window, which shows the report as a page; `--check` writes it to a file.
 
 use std::future::Future;
 use std::io::Read;
@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::book::{Book, CONTENTS};
 use crate::compiler::{self, build_command, executable_for, no_console_window};
+use crate::dap_client::DapClient;
 use crate::lsp_client::LspClient;
 use crate::new_version::Version;
 use crate::setup::Setup;
@@ -151,6 +152,8 @@ pub trait Probes: Send + Sync {
     fn toolchain(&self, compiler: &Path, given: Option<&Path>) -> Result<PathBuf, String>;
     /// The capabilities of the language server.
     fn server(&self, compiler: &Path) -> Result<Value, String>;
+    /// Whether the debugger starts, given the IDE's own toolchain if there is one.
+    fn debugger(&self, compiler: &Path, given: Option<&Path>) -> Result<(), String>;
     /// Builds and runs a small program.
     fn build(&self, compiler: &Path, given: Option<&Path>) -> SmallBuild;
 }
@@ -179,18 +182,24 @@ impl Probes for SystemProbes {
 
     /// Starts a server of its own, and ends it when it has answered.
     fn server(&self, compiler: &Path) -> Result<Value, String> {
-        let (send, started) = channel();
         let compiler = compiler.to_path_buf();
-        // A server that never answers keeps this thread, and not the check.
-        std::thread::spawn(move || {
+        within_question(move || {
             let client = LspClient::start(&compiler, &std::env::temp_dir());
-            let _ = send.send(client.map(|client| client.capabilities.clone()));
-        });
-        match started.recv_timeout(QUESTION) {
-            Ok(Ok(able)) => Ok(able),
-            Ok(Err(error)) => Err(format!("It did not start: {error}")),
-            Err(_) => Err(format!("It did not answer within {} seconds.", QUESTION.as_secs())),
-        }
+            match client {
+                Ok(client) => Ok(client.capabilities.clone()),
+                Err(error) => Err(format!("It did not start: {error}")),
+            }
+        })
+    }
+
+    /// Starts a debugger of its own, and ends it when it has answered.
+    fn debugger(&self, compiler: &Path, given: Option<&Path>) -> Result<(), String> {
+        let (compiler, given) = (compiler.to_path_buf(), given.map(Path::to_path_buf));
+        within_question(move || {
+            let client = DapClient::start(&compiler, given.as_deref());
+            let client = client.map_err(|error| format!("It did not start: {error}"))?;
+            smol::block_on(client.initialize())
+        })
     }
 
     /// Builds and runs the program in a folder of its own under the temporary one.
@@ -205,6 +214,16 @@ impl Probes for SystemProbes {
             built
         })
     }
+}
+
+/// The answer of `ask`, when it comes in time. A program that never answers keeps the thread, and not the check.
+fn within_question<T: Send + 'static>(ask: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let (send, answered) = channel();
+    std::thread::spawn(move || {
+        let _ = send.send(ask());
+    });
+    let late = |_| Err(format!("It did not answer within {} seconds.", QUESTION.as_secs()));
+    answered.recv_timeout(QUESTION).unwrap_or_else(late)
 }
 
 /// How a program that was run with a time limit ended.
@@ -317,7 +336,7 @@ fn build_and_run(compiler: &Path, given: Option<&Path>, folder: &Path, limit: Du
                 "Make room on the disk, or allow writing to that folder.",
             )
         })?;
-    match run(build_command(compiler, given, &source), limit) {
+    match run(build_command(compiler, given, &source, false), limit) {
         Ok(Ended::Itself(true, _)) => {}
         Ok(Ended::Itself(false, text)) => {
             let advice = format!("Install the IDE again. If that does not help: {SCANNER}");
@@ -384,6 +403,11 @@ impl Installation {
                 Part::not_checked("Language server", "the compiler"),
             ),
         };
+        let debugger = match (&self.compiler, toolchain.state) {
+            (Some(path), State::Works) => debugger_part(path, self.toolchain.as_deref(), probes),
+            _ if compiler_works => Part::not_checked("Debugger", "the C++ toolchain"),
+            _ => Part::not_checked("Debugger", "the compiler"),
+        };
         let build = match (compiler_works, toolchain.state) {
             (false, _) => Part::not_checked("A small build", "the compiler"),
             (_, State::Works) => Part::new(
@@ -393,7 +417,7 @@ impl Installation {
             ),
             _ => Part::not_checked("A small build", "the C++ toolchain"),
         };
-        vec![compiler, toolchain, server, self.help_part(), build]
+        vec![compiler, toolchain, server, debugger, self.help_part(), build]
     }
 
     /// Ends the small build, if it was given as running.
@@ -540,6 +564,19 @@ fn server_part(compiler: &Path, probes: &dyn Probes) -> Part {
     }
 }
 
+/// The debugger: started, or why not, with what works without it.
+fn debugger_part(compiler: &Path, given: Option<&Path>, probes: &dyn Probes) -> Part {
+    let name = "Debugger";
+    match probes.debugger(compiler, given) {
+        Ok(()) => Part::new(name, State::Works, vec!["It started and answered.".into()]),
+        Err(why) => Part::failed(
+            name,
+            why,
+            "Ctrl+F5 runs programs without it. Installing the IDE again brings it back.",
+        ),
+    }
+}
+
 /// The report as a page of the Help tab.
 pub fn page(parts: &[Part]) -> String {
     let mut text = String::from("# Check the installation\n");
@@ -601,6 +638,8 @@ pub mod tests {
         pub toolchain: Result<PathBuf, String>,
         /// The server's capabilities.
         pub server: Result<Value, String>,
+        /// Whether the debugger starts.
+        pub debugger: Result<(), String>,
         /// What the small build gives; it ends when something is sent.
         pub build: smol::channel::Receiver<Result<(), Unbuilt>>,
         /// How often it was started.
@@ -619,6 +658,7 @@ pub mod tests {
                 version: Ok(made_for().to_string()),
                 toolchain: Ok("C:/ide/toolchain".into()),
                 server: Ok(Value::Object(able.collect())),
+                debugger: Ok(()),
                 build,
                 builds: Mutex::new(0),
             };
@@ -642,6 +682,11 @@ pub mod tests {
             self.server.clone()
         }
 
+        /// The answer given.
+        fn debugger(&self, _: &Path, _: Option<&Path>) -> Result<(), String> {
+            self.debugger.clone()
+        }
+
         /// What the test sends.
         fn build(&self, _: &Path, _: Option<&Path>) -> SmallBuild {
             *self.builds.lock().unwrap() += 1;
@@ -661,8 +706,8 @@ pub mod tests {
         }
     }
 
-    /// The states of the five parts of a check that `change` made fail somewhere, and the text of the page.
-    fn checked(change: impl FnOnce(&mut Installation, &mut StandIns)) -> ([State; 5], String) {
+    /// The states of the six parts of a check that `change` made fail somewhere, and the text of the page.
+    fn checked(change: impl FnOnce(&mut Installation, &mut StandIns)) -> ([State; 6], String) {
         let scratch = Scratch::new();
         let mut installation = installation(&scratch);
         let (mut probes, end) = StandIns::working();
@@ -679,7 +724,7 @@ pub mod tests {
     #[test]
     fn everything_works() {
         let (states, page) = checked(|_, _| {});
-        assert_eq!(states, [Works; 5], "{page}");
+        assert_eq!(states, [Works; 6], "{page}");
         assert!(page.contains("C:/ide/qb64rust/qb64rust.exe"), "{page}");
         assert!(page.contains(&format!("Version {}", made_for())), "{page}");
         assert!(!page.contains("What to do"), "{page}");
@@ -689,7 +734,7 @@ pub mod tests {
     #[test]
     fn without_a_compiler_what_rests_on_it_is_not_checked() {
         let (states, page) = checked(|installation, _| installation.compiler = None);
-        assert_eq!(states, [Failed, NotChecked, NotChecked, Works, NotChecked]);
+        assert_eq!(states, [Failed, NotChecked, NotChecked, NotChecked, Works, NotChecked]);
         assert!(page.contains("PATH"), "it says where the IDE looked: {page}");
         assert!(page.contains("QB64RUST"), "{page}");
     }
@@ -697,14 +742,14 @@ pub mod tests {
     #[test]
     fn a_compiler_that_does_not_run_says_why() {
         let (states, page) = checked(|_, probes| probes.version = Err("It did not start: denied".into()));
-        assert_eq!(states, [Failed, NotChecked, NotChecked, Works, NotChecked]);
+        assert_eq!(states, [Failed, NotChecked, NotChecked, NotChecked, Works, NotChecked]);
         assert!(page.contains("denied"), "{page}");
     }
 
     #[test]
     fn a_missing_toolchain_is_brought_back_by_an_install() {
         let (states, page) = checked(|_, probes| probes.toolchain = Err("no C++ toolchain found".into()));
-        assert_eq!(states, [Works, Failed, Works, Works, NotChecked]);
+        assert_eq!(states, [Works, Failed, Works, NotChecked, Works, NotChecked]);
         assert!(page.contains("The C++ toolchain is missing"), "{page}");
         assert!(page.contains("Installing the IDE again brings it back"), "{page}");
     }
@@ -727,7 +772,7 @@ pub mod tests {
             probes.toolchain = Ok("D:/Tom & Ann/toolchain".into());
             probes.build = failing("not recognized");
         });
-        assert_eq!(states, [Works, Works, Works, Works, Failed]);
+        assert_eq!(states, [Works, Works, Works, Works, Works, Failed]);
         assert!(page.contains("`&` in it, as `D:/Tom & Ann/toolchain` has"), "{page}");
         assert!(page.contains("whose path has no `&`"), "{page}");
         assert!(page.contains("not recognized"), "{page}");
@@ -739,14 +784,23 @@ pub mod tests {
         });
         assert!(page.contains("whose path has no `é`"), "{page}");
         let (states, _) = checked(|installation, _| installation.compiler = Some(compiler.into()));
-        assert_eq!(states, [Works; 5]);
+        assert_eq!(states, [Works; 6]);
     }
 
     #[test]
     fn a_server_that_does_not_start_fails_alone() {
         let (states, page) = checked(|_, probes| probes.server = Err("It did not start: gone".into()));
-        assert_eq!(states, [Works, Works, Failed, Works, Works]);
+        assert_eq!(states, [Works, Works, Failed, Works, Works, Works]);
         assert!(page.contains("gone"), "{page}");
+    }
+
+    #[test]
+    fn without_a_debugger_programs_still_run() {
+        let why = "no lldb-dap at C:/ide/toolchain/bin/lldb-dap.exe";
+        let (states, page) = checked(|_, probes| probes.debugger = Err(why.into()));
+        assert_eq!(states, [Works, Works, Works, Failed, Works, Works]);
+        assert!(page.contains(why), "{page}");
+        assert!(page.contains("Ctrl+F5 runs programs without it"), "{page}");
     }
 
     /// QB64Rust 0.10.0's own capabilities, as it answered on 2026-12-26.
@@ -761,7 +815,7 @@ pub mod tests {
                 "workspaceSymbolProvider": true
             }));
         });
-        assert_eq!(states, [Works; 5]);
+        assert_eq!(states, [Works; 6]);
         assert!(page.contains("Version 0.10.0"), "{page}");
         assert!(page.contains(&format!("older than QB64Rust {}", made_for())), "{page}");
         assert!(page.contains("the colors of the code"), "{page}");
@@ -772,7 +826,7 @@ pub mod tests {
     #[test]
     fn help_that_cannot_be_read_names_what_is_missing() {
         let (states, page) = checked(|installation, _| installation.reference = None);
-        assert_eq!(states, [Works, Works, Works, Failed, Works]);
+        assert_eq!(states, [Works, Works, Works, Works, Failed, Works]);
         assert!(page.contains("not found"), "{page}");
         for (gone, what) in [
             ("reference/entries/print.md", "the page of PRINT"),
@@ -782,7 +836,7 @@ pub mod tests {
                 let root = installation.reference.as_ref().unwrap().ancestors().nth(2).unwrap();
                 std::fs::remove_file(root.join(gone)).unwrap();
             });
-            assert_eq!(states[3], Failed, "{gone}");
+            assert_eq!(states[4], Failed, "{gone}");
             assert!(page.contains(what), "{page}");
         }
     }
@@ -790,7 +844,7 @@ pub mod tests {
     #[test]
     fn a_failed_build_says_what_to_do() {
         let (states, page) = checked(|_, probes| probes.build = failing("The build failed: no"));
-        assert_eq!(states, [Works, Works, Works, Works, Failed]);
+        assert_eq!(states, [Works, Works, Works, Works, Works, Failed]);
         assert!(page.contains("**What to do:** Look there."), "{page}");
     }
 
@@ -803,7 +857,14 @@ pub mod tests {
         end.try_send(Ok(())).unwrap();
         assert_eq!(check_to_file(&installation, &probes, &file), 0);
         let report = std::fs::read_to_string(&file).unwrap();
-        for name in ["Compiler", "C++ toolchain", "Language server", "Help", "A small build"] {
+        for name in [
+            "Compiler",
+            "C++ toolchain",
+            "Language server",
+            "Debugger",
+            "Help",
+            "A small build",
+        ] {
             assert!(report.contains(&format!("\n{name}: works\n")), "{report}");
         }
         installation.compiler = None;

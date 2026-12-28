@@ -3,6 +3,15 @@
 What changed in QB64Rust IDE. Each version carries its own copy of the compiler; what changed there is in
 [QB64Rust's changelog](https://github.com/davidshq/QB64Rust/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+- **The debugger.** F5 runs a program with it: the program stops at a breakpoint (F9), where a runtime error happens, or
+  with Pause. Step through the lines with F10, F11 and Shift+F11, look at the call stack and the variables, watch names,
+  and change a value. Ctrl+F5 runs without the debugger.
+- F5 leaves a larger program than before, built for the debugger. For one you give to others, use Build Only.
+- Check the Installation also tries the debugger.
+- After Stop was chosen in the menu for a console program, the keys work again. Before, none did until a click in the code.
+
 ## 0.1.0
 
 The first version, for Windows 11 on 64-bit Intel and AMD processors. It carries QB64Rust 0.11.0 and its C++

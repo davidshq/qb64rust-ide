@@ -16,6 +16,7 @@ use smol::channel::Receiver;
 
 use crate::app::Ide;
 use crate::compiler::{Built, Message, Severity};
+use crate::dap_client::DapClient;
 use crate::health::Probes;
 use crate::lsp_client::LspClient;
 use crate::menus::MenuState;
@@ -159,6 +160,12 @@ impl Fixture {
         Self::start_with(cx, scratch, |setup| setup.probes = probes)
     }
 
+    /// Opens it with this debugger, for each program that is started with one.
+    pub fn open_debugging(cx: &mut TestAppContext, debugger: Rc<dyn Fn() -> Arc<DapClient>>) -> Self {
+        Self::init(cx);
+        Self::start_with(cx, Scratch::new(), |setup| setup.debugger = Some(debugger))
+    }
+
     /// Opens it with this answer to which release is the latest.
     pub fn open_asking(cx: &mut TestAppContext, scratch: Scratch, latest: AskLatest) -> Self {
         Self::init(cx);
@@ -195,6 +202,7 @@ impl Fixture {
             probes: crate::health::tests::no_probes(),
             latest: Arc::new(|| Ok(None)),
             server: None,
+            debugger: None,
         };
         change(&mut setup);
         let (session, restored) = Session::open(&setup.data);
@@ -240,6 +248,13 @@ impl Fixture {
         assert!(self.click_close(cx), "the window closes with no question");
         let scratch = self.kill(cx);
         Self::start(cx, scratch, Some(server))
+    }
+
+    /// [`Fixture::restart`] with this debugger.
+    pub fn restart_debugging(self, cx: &mut TestAppContext, debugger: Rc<dyn Fn() -> Arc<DapClient>>) -> Self {
+        assert!(self.click_close(cx), "the window closes with no question");
+        let scratch = self.kill(cx);
+        Self::start_with(cx, scratch, |setup| setup.debugger = Some(debugger))
     }
 
     /// [`Fixture::restart`] with these files named on the command line.
@@ -534,7 +549,7 @@ fn about_from_the_help_menu_shows_the_version(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn ctrl_f5_runs_as_f5_does(cx: &mut TestAppContext) {
+fn ctrl_f5_saves_and_builds_as_f5_does(cx: &mut TestAppContext) {
     let fixture = Fixture::open(cx);
     fixture.click_code(cx);
     let key = if cfg!(target_os = "macos") { "cmd-f5" } else { "ctrl-f5" };

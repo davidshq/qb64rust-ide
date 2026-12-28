@@ -13,7 +13,7 @@ use super::tabs::{FormatStep, Tab};
 use super::{Ide, Panel, RightTab, Status};
 use crate::files::{
     Declared, Encoding, Format, OnDisk, Stamp, Unfit, choose_encoding, declare, decode, encode, hash, is_include_file,
-    name_of,
+    name_of, same_path,
 };
 use crate::history::{self, Version};
 use crate::lsp_client::file_uri;
@@ -75,8 +75,8 @@ impl Ide {
             return false;
         }
         self.cursor_after_undo(ix, cx);
+        let before = self.take_text(ix, window, cx);
         let tab = &mut self.tabs[ix];
-        let before = std::mem::replace(&mut tab.seen, text.clone());
         // Undo and Redo over a change of the format change the format too.
         let format = tab.steps.iter().rev().find_map(|step| {
             let undone = step.after.0 == before && step.before.0 == text && step.after.1 == tab.format;
@@ -104,6 +104,21 @@ impl Ide {
         self.keep_soon(cx);
         cx.notify();
         true
+    }
+
+    /// Takes the text of a tab's editor as the one last seen, and moves the breakpoints with their lines. Gives the text
+    /// before it.
+    fn take_text(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> SharedString {
+        let tab = &mut self.tabs[ix];
+        let text = tab.editor.read(cx).value();
+        let before = std::mem::replace(&mut tab.seen, text);
+        let marks = self.breakpoints.of(&tab.path).len();
+        self.breakpoints.text_changed(&tab.path, &before, &tab.seen);
+        if self.breakpoints.of(&tab.path).len() != marks {
+            let path = tab.path.clone();
+            self.breakpoints_changed(&path, window, cx);
+        }
+        before
     }
 
     /// Puts the line that declares UTF-8 first in a new program that has just got a character above 127, when nothing
@@ -147,7 +162,8 @@ impl Ide {
             let cursor = cursor + line.len() + 1;
             state.set_selected_range(cursor..cursor, cx);
         });
-        tab.seen = tab.editor.read(cx).value();
+        self.take_text(ix, window, cx);
+        let tab = &self.tabs[ix];
         if let Some(document) = &tab.document {
             document.sync(&tab.seen);
         }
@@ -292,6 +308,11 @@ impl Ide {
         self.places.renamed(&self.tabs[ix].path, &path);
         self.move_run_options(ix, &path, cx);
         let tab = &mut self.tabs[ix];
+        if !same_path(&tab.path, &path) {
+            self.breakpoints.saved_as(&tab.path, &path, tab.named);
+            // The old file is as it was last saved.
+            self.breakpoints.text_changed(&tab.path, &tab.seen, &tab.saved.0);
+        }
         tab.path.clone_from(&path);
         tab.named = true;
         tab.scratch = false;
@@ -507,6 +528,7 @@ impl Ide {
             }
         }
         self.recent_files = self.recent.list();
+        self.closed_texts.clear();
         self.show_versions(cx);
     }
 
@@ -547,7 +569,8 @@ impl Ide {
                 state.set_selected_range(offset..offset, cx);
                 state.set_scroll_y_f64(scroll, cx);
             });
-            tab.seen = tab.editor.read(cx).value();
+            self.take_text(ix, window, cx);
+            let tab = &mut self.tabs[ix];
             tab.steps.push(FormatStep {
                 before,
                 after: (tab.seen.clone(), format),
@@ -555,6 +578,7 @@ impl Ide {
             let over = tab.steps.len().saturating_sub(STEPS);
             tab.steps.drain(..over);
         }
+        let tab = &self.tabs[ix];
         if let Some(document) = &tab.document {
             document.set_encoding(format.encoding);
             document.sync(&tab.seen);
@@ -654,7 +678,8 @@ impl Ide {
         let line = self.here(cx).line;
         let tab = &mut self.tabs[ix];
         tab.editor.update(cx, |state, cx| state.set_value(text, window, cx));
-        tab.seen = tab.editor.read(cx).value();
+        self.take_text(ix, window, cx);
+        let tab = &mut self.tabs[ix];
         tab.format = format;
         tab.saved = (tab.seen.clone(), format);
         tab.disk = hash(&bytes);
@@ -911,6 +936,10 @@ impl Ide {
         self.note_panel_sizes(cx);
         for ix in 0..self.tabs.len() {
             self.keep_scratch(ix, cx);
+        }
+        if let Err(error) = self.breakpoints.keep() {
+            let why = format!("The breakpoints could not be kept for the next start: {error}");
+            self.say(Status::Problem(why), cx);
         }
         let mut state = State {
             front: self.front,

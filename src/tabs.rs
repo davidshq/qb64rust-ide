@@ -8,13 +8,14 @@ use std::rc::Rc;
 use gpui_kit::component::input::{EditorState, InputEditsEvent, InputEvent, Position, RopeExt, TabSize};
 use gpui_kit::*;
 
+use super::debug_panels::Margin;
 use super::tools::QuickFixes;
 use super::{FIRST_PROGRAM, Ide, Status};
 use crate::files::{Declared, Format, OnDisk, Stamp, choose_encoding, decode, hash, name_of, same_path};
 use crate::lsp_client::{file_uri, path_of};
 use crate::menus::{CloseTab, NewProgram, NextTab, OpenProgram, OpenRecent, PreviousTab, ReopenTab, ScratchProgram};
 use crate::places::Place;
-use crate::providers::{Document, ServerColors, ServerProviders};
+use crate::providers::{CodeHover, Document, ServerColors, ServerProviders};
 use crate::session::{CLOSED, Closed};
 use crate::setup::CloseAnswer;
 
@@ -106,6 +107,8 @@ pub struct Tab {
     pub unsaved: Option<String>,
     /// Where it was scrolled to when the session was kept, until it is shown.
     pub scroll: Option<f64>,
+    /// What is drawn beside its lines.
+    pub margin: Rc<Margin>,
     _changes: [Subscription; 3],
 }
 
@@ -172,8 +175,13 @@ impl Ide {
     ) -> Tab {
         let id = self.next_tab;
         self.next_tab += 1;
+        if named {
+            // Another program may have cut the file.
+            self.breakpoints.clip(&path, text.split('\n').count());
+        }
+        let margin = Rc::new(Margin::default());
         let editor = cx.new(|cx| {
-            EditorState::new(window, cx)
+            let mut state = EditorState::new(window, cx)
                 .language(crate::highlight::LANGUAGE)
                 .line_number(true)
                 .folding(true)
@@ -182,7 +190,10 @@ impl Ide {
                     hard_tabs: false,
                 })
                 .soft_wrap(false)
-                .default_value(text.to_string())
+                .default_value(text.to_string());
+            // It stays until the editor is dropped.
+            state.create_line_decorations_collection(margin.clone(), cx);
+            state
         });
         let changes = cx.subscribe_in(
             &editor,
@@ -212,6 +223,12 @@ impl Ide {
             this.cursor_moved(id, window, cx);
         });
         let document = self.client.clone().map(Document::new);
+        // Also without a server, for the values of a stopped program.
+        let hover = CodeHover {
+            document: document.clone(),
+            stopped: self.stopped.clone(),
+        };
+        editor.update(cx, |state, _| state.lsp_mut().hover_provider = Some(Rc::new(hover)));
         if let Some(document) = &document {
             document.open(file_uri(&path), format.encoding, text);
             self.connect(id, &editor, document, cx);
@@ -246,12 +263,13 @@ impl Ide {
             steps: Vec::new(),
             unsaved: None,
             scroll: None,
+            margin,
             _changes: [changes, edits, moves],
         }
     }
 
-    /// Gives the editor of the tab `id` its completion, hover, definitions and quick fixes from the server. A
-    /// definition is opened by the window, since it may be in another file.
+    /// Gives the editor of the tab `id` its completion, definitions and quick fixes from the server. A definition is
+    /// opened by the window, since it may be in another file.
     fn connect(&self, id: u64, editor: &Entity<EditorState>, document: &Rc<Document>, cx: &mut Context<Self>) {
         let ide = cx.weak_entity();
         let providers = Rc::new(ServerProviders {
@@ -261,7 +279,7 @@ impl Ide {
         editor.update(cx, |state, cx| {
             let lsp = state.lsp_mut();
             lsp.completion_provider = Some(providers.clone());
-            lsp.hover_provider = Some(providers.clone());
+
             lsp.definition_provider = Some(providers);
             // An older server gives no colors.
             if !document.client().token_types.is_empty() {
@@ -347,7 +365,10 @@ impl Ide {
             editor.update(cx, |state, cx| state.set_scroll_y_f64(scroll, cx));
         }
         self.give_keys(self.tab().editor.focus_handle(cx), window, cx);
-        if !matches!(self.status, Status::Building | Status::Running(_)) {
+        if !matches!(
+            self.status,
+            Status::Building | Status::Running(_) | Status::Undebugged(..) | Status::Stopped(_)
+        ) {
             self.status = self.live_status();
         }
         self.show_versions(cx);
@@ -507,6 +528,7 @@ impl Ide {
             Some(ix) => {
                 let old = std::mem::replace(&mut self.tabs[ix], tab);
                 self.places.gone(&old.path);
+                self.breakpoints.forget(&old.path);
                 if let Some(document) = old.document {
                     document.close();
                 }
@@ -672,6 +694,9 @@ impl Ide {
             self.tabs.push(empty);
         }
         let tab = self.tabs.remove(ix);
+        // The changes that were not saved are gone, and the breakpoints are on the lines of the file again.
+        self.breakpoints.text_changed(&tab.path, &tab.seen, &tab.saved.0);
+        self.closed_texts.clear();
         if tab.named {
             let position = tab.editor.read(cx).cursor_position();
             self.closed.retain(|closed| !same_path(&closed.path, &tab.path));
@@ -684,6 +709,7 @@ impl Ide {
             self.closed.drain(..over);
         } else {
             self.places.gone(&tab.path);
+            self.breakpoints.forget(&tab.path);
         }
         if let Some(document) = tab.document {
             document.close();

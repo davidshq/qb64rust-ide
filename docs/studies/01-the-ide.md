@@ -149,8 +149,8 @@ The nine screens of `01-mockups\index.html` show this section. In short:
   finds any command or file by typing (mockup 6); it is a second way in, never the only one.
 - **The keys are today's common ones** (§2): F5 run with the debugger and continue, Ctrl+F5 run without
   it, F10 step over, F11 step into, Shift+F11 step out, Shift+F5 stop, F9 breakpoint, F12 go to definition,
-  F2 rename, F1 help. Those beyond F5 and Ctrl+F5 are Visual Studio's and VS Code's from memory, to be
-  checked when step 3 is designed. QB64pe's keys are a key set to choose: F2 the SUBs list, F8 step over,
+  F2 rename, F1 help. The debugger's keys are Visual Studio's, checked in its documentation (the design of
+  `debugger`). QB64pe's keys are a key set to choose: F2 the SUBs list, F8 step over,
   F7 step into, F6 step out (`..\QB64pe\source\ide\ide_methods.bas`, lines 247 to 345 and 6348 to 6378).
 - **Where the program runs:** in its own window, as today. It is the real program, with its real size, keys
   and sound. A program that writes to a console shows its text in Output.
@@ -201,8 +201,8 @@ installed or run. §13 has the pages.
    command for a run without the debugger. Gambas and Thonny were not checked.
    **Decided: F5 runs with the debugger, and stops at a breakpoint or a runtime error. Ctrl+F5 runs
    without it** (user, 2026-12-21: "yes, F5 with debugger, Ctrl+F5 without"). The window changes only when the program actually pauses, so a run with no breakpoints
-   looks as it does today. What a debug build costs in build time and speed was not measured. If it is
-   much slower, F5 uses the debug build only while breakpoints are set.
+   looks as one with Ctrl+F5. A debug build takes as long to build as a plain one and runs as fast; starting the
+   debugger takes up to about a second (measured on 2026-12-27, the change `debugger`). So F5 always uses it.
 3. **A debugger that only watches.** QuickBASIC, Visual Basic 6, twinBASIC and VBA all let the user type a
    statement at a paused program. The draft had variables, watch and the call stack, and no Immediate
    window. It is the feature closest to BASIC's own idea of a conversation with the computer (Kemeny and
@@ -255,7 +255,7 @@ part is a window over it. The step is §8's.
 | | Run in the browser | `qb64rust --target wasm`, `qb64rust serve` | 4 |
 | | How often each line ran, shown in the margin (§5a) | `qb64rust --coverage` | 6 |
 | | A report of the time per SUB (Knuth's request of every compiler) | Not built in QB64Rust | Later |
-| **Debugging** | Start paused, step over, into and out, run to the cursor, breakpoints, variables, watch, the call stack, change a value, stop where a runtime error happens | `qb64rust dap` | 3 |
+| **Debugging** | Start paused, step over, into and out, run to the cursor, breakpoints, variables, watch, the call stack, change a value, stop where a runtime error happens | `qb64rust dap` | Built |
 | | The Immediate tab: a statement or an expression typed at a paused program (§5a) | Watch takes names only; an evaluator of BASIC expressions is a row of QB64Rust's `someday\tools.md` | 3, after the evaluator |
 | | Changing the code of a running program (§5a) | Not built. A program is compiled through C++, so this needs a study | Later |
 | **Testing** | The list of tests, run all or one, the failed line, step through a test | `qb64rust test` | 5 |
@@ -298,20 +298,22 @@ to avoid.
 
 ## 7. What it is today
 
-The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, and the eight changes of step 1
+The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, the eight changes of step 1, the
+installer of step 2, and the debugger of step 3 without its Immediate tab
 (§8). `README.md` lists what it does; the specs are in `openspec\specs\`.
 
-- **Built:** the rows marked "Built" in §6. A menu bar (File, Edit, Search, View, Run, Help) and a toolbar of
-  five buttons. The three panels of §5: SUBs on the left; Help, History and Settings as tabs on the right; Problems, Output and
+- **Built:** the rows marked "Built" in §6. A menu bar (File, Edit, Search, View, Run, Debug, Help) and a toolbar of
+  five buttons, which are the debugger's while a program is stopped. The three panels of §5: SUBs, Breakpoints and Call
+  Stack on the left; Help, History, Settings, Variables and Watch as tabs on the right; Problems, Output and
   Find Results as tabs at the bottom. Save As, Save All, Exit, and Ctrl+F5.
-- **Measured on Windows:** the exe is 28.4 MiB. The window appears in about 350 ms. Typing at the end of a
+- **Measured on Windows:** the exe is 35.2 MiB. The window appears in about 350 ms. Typing at the end of a
   5,085-line program is no slower than in a one-line program. With 20 files of 2,000 lines open at the last
   close, a debug build answers its first command 0.7 s after the start, against 0.4 to 0.5 s with one file
   (2026-12-23).
-- **Size:** 18,974 lines of Rust in 45 files, tests included (2026-12-27).
-- **Tests:** 352, of which 209 drive the whole window headless (nine files `src\*_tests.rs`, which `README.md`
-  names), with no `qb64rust` and no file dialog, and one draws it to a picture through wgpu
-  (`src\screenshot_tests.rs`). The real server and the file dialogs are still checked by hand.
+- **Size:** 24,656 lines of Rust in 54 files, tests included (2026-12-27).
+- **Tests:** 427, of which 257 drive the whole window headless (eleven files `src\*_tests.rs`, which `README.md`
+  names), with no `qb64rust` and no file dialog, and some draw it to a picture through wgpu
+  (`src\screenshot_tests.rs`). The real server, the real debugger and the file dialogs are still checked by hand.
 - **The Windows installer** (the change `windows-installer`): 92.1 MB, with QB64Rust 0.11.0, its C++ toolchain and the
   help inside. `installer\README.md` says what it does and what was measured.
 
@@ -324,7 +326,7 @@ Each step is an OpenSpec change in this repo, or several. Each ends in an IDE th
 |---|---|---|---|
 | 1 | **The everyday window** | The menu bar and the three panels. Tabs. The SUBs list. Rename, find all uses, the parameter hint, quick fixes, format and tidying. Code page 437. Output. Help's contents, index and search; the tutorial; examples that run. Themes, font size, the session. Tests of the window, written first. From §6a: work never lost, the local history, expanding the selection, the scratch program, where each word comes from | About eight sessions, and about two more for §6a's five |
 | 2 | **The Windows installer** | One file with the IDE, `qb64rust`, its C++ toolchain, the reference, the guide and the examples, built by Inno Setup 7 from the trial's script (`installer\`). The health check (§6a). A Start menu entry. `.bas` files open in it if the user agrees. A first release on GitHub. Done: 0.1.0, 2026-12-27 | About three sessions, and a check on a clean Windows (`installer\sandbox\`) |
-| 3 | **The debugger** | Everything in §6's Debugging row, over `qb64rust dap` | About five sessions |
+| 3 | **The debugger** | Everything in §6's Debugging row, over `qb64rust dap`. The change `debugger` built all but the Immediate tab, which waits for QB64Rust's evaluator (§9) | The Immediate tab: not estimated |
 | 4 | **Projects** | The Files panel, find in files, the command list, the program's settings form, New project, run in the browser, key sets, split editor | About six sessions |
 | 5 | **Tests** | The Tests panel over `qb64rust test`, and stepping through a test | About two sessions |
 | 6 | **The small tools** | §6's Small tools row | About four sessions |
@@ -418,8 +420,7 @@ steps 2 and 3, which is question 5.
    without Git, as QB64pe's "Undo/History" has, was answered on 2026-12-21: the local history of §6a, in
    step 1.
 8. Answered on 2026-12-21: today's common keys are the default (§2, §5a item 1).
-9. Answered on 2026-12-21: F5 runs with the debugger, and Ctrl+F5 without (§2, §5a item 2). What a debug
-   build costs is still to be measured, in step 3.
+9. Answered on 2026-12-21: F5 runs with the debugger, and Ctrl+F5 without (§2, §5a item 2).
 10. Answered on 2026-12-21: the Immediate tab is built with the debugger, over an evaluator of BASIC of
     our own (§5a item 3), and the bottom panel holds lists, output and input (§5).
 11. Answered on 2026-12-21: dropped. Watching a newcomer try it is not part of the development.
@@ -435,11 +436,9 @@ steps 2 and 3, which is question 5.
   installed or run. Not found in those extracts: Visual Basic 6's editor options, Visual Studio's Hot
   Reload for Visual Basic, whether PureBasic still has its variable viewer and color picker, whether
   Gambas has an immediate console, and Xojo's remote debugging and "Analyze Project".
-- That F10 and F11 are Visual Studio's and VS Code's keys for step over and step into. From memory.
-- What a debug build costs against a plain one, in build time and in the program's speed.
 - Whether `qb64rust --coverage` gives counts per line in a form the IDE can read as they are.
 - Whether `gpui-component` has a menu bar, tabs, a split view, a rename box and a parameter hint.
-- Whether a debug session over `qb64rust dap` can be driven from gpui. Nothing was tried.
+
 - What a browser says while it downloads the installer, and whether Smart App Control blocks it. Why one of the
   trial's sandbox runs stalled in its first build (`docs\archived\devnotes-completed.md`).
 - A build by a real Windows user whose profile path has a space. An install into a folder with a space builds.

@@ -13,7 +13,7 @@ use gpui_kit::*;
 use lsp_types::{CodeAction, Location, ParameterLabel, SignatureHelp, SymbolInformation, SymbolKind, TextEdit};
 use serde_json::{Value, json};
 
-use super::{BottomTab, Ide, Status, no_compiler};
+use super::{BottomTab, Ide, LeftTab, Status, no_compiler};
 use crate::edits::{self, Applied};
 use crate::files::{OnDisk, choose_encoding, decode, name_of, same_path};
 use crate::lsp_client::path_of;
@@ -225,13 +225,19 @@ impl Ide {
     /// Ctrl+Shift+O: opens the SUBs list, with the keys in its box.
     pub(super) fn show_subs(&mut self, _: &ShowSubs, window: &mut Window, cx: &mut Context<Self>) {
         self.left_open = true;
-        self.ask_subs(Duration::ZERO, cx);
+        self.left_tab = LeftTab::Subs;
+        self.ask_subs_now(cx);
         self.sub_filter.update(cx, |state, cx| state.set_value("", window, cx));
         self.give_keys(self.sub_filter.focus_handle(cx), window, cx);
         cx.notify();
     }
 
-    /// Asks for the SUBs again, soon, while the list is open.
+    /// Asks for the SUBs, which the list shows when they come.
+    pub(super) fn ask_subs_now(&mut self, cx: &mut Context<Self>) {
+        self.ask_subs(Duration::ZERO, cx);
+    }
+
+    /// Asks for the SUBs again, soon, while the panel is open.
     pub(super) fn subs_may_have_changed(&mut self, cx: &mut Context<Self>) {
         self.ask_subs(PARSE_PAUSE, cx);
     }
@@ -371,7 +377,7 @@ impl Ide {
     }
 
     /// The text of a file, open or not; empty when it cannot be read.
-    fn text_of(&self, path: &Path) -> String {
+    pub(super) fn text_of(&self, path: &Path) -> String {
         if let Some(ix) = self.tab_of(path) {
             return self.tabs[ix].seen.to_string();
         }
@@ -382,7 +388,7 @@ impl Ide {
     }
 
     /// The text of the file in front, and the cursor in it.
-    fn cursor_text(&self, cx: &App) -> (String, usize) {
+    pub(super) fn cursor_text(&self, cx: &App) -> (String, usize) {
         let state = self.tab().editor.read(cx);
         (state.text().to_string(), state.cursor())
     }

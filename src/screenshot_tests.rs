@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::assets::Assets;
 use gpui_kit::component::Theme;
+use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AnyWindowHandle, AppContext, Bounds, Entity, HeadlessAppContext, Pixels, PlatformHeadlessRenderer, WindowBounds,
@@ -19,9 +19,16 @@ use gpui_kit::{
 };
 use image::RgbaImage;
 
-use crate::app::Ide;
+use serde_json::json;
+
+use crate::app::{First, Ide};
+use crate::assets::Assets;
 use crate::compiler::{Built, Message, Severity};
+use crate::dap_client::StandIn;
+use crate::debugging_tests::with_values;
+use crate::menus::{ShowBreakpoints, ToggleBreakpoint};
 use crate::session::Session;
+use crate::settings::{Colors, Settings};
 use crate::setup::Setup;
 use crate::window_tests::{QueuedDialogs, Scratch};
 
@@ -88,7 +95,16 @@ fn ready<T: 'static>(task: gpui_kit::Task<T>) -> T {
 
 /// Opens the IDE's window, unseen, with no compiler and a scratch folder, as the window tests do.
 fn open(cx: &mut HeadlessAppContext, scratch: &Scratch) -> (AnyWindowHandle, Entity<Ide>) {
-    let setup = Setup {
+    open_with(cx, scratch, |_| {})
+}
+
+/// [`open`] with another setup.
+fn open_with(
+    cx: &mut HeadlessAppContext,
+    scratch: &Scratch,
+    change: impl FnOnce(&mut Setup),
+) -> (AnyWindowHandle, Entity<Ide>) {
+    let mut setup = Setup {
         compiler: None,
         toolchain: None,
         reference: None,
@@ -101,7 +117,9 @@ fn open(cx: &mut HeadlessAppContext, scratch: &Scratch) -> (AnyWindowHandle, Ent
         probes: crate::health::tests::no_probes(),
         latest: std::sync::Arc::new(|| Ok(None)),
         server: None,
+        debugger: None,
     };
+    change(&mut setup);
     let (session, restored) = Session::open(&setup.data);
     let opening = cx.update(|cx| {
         gpui_kit::open_window(
@@ -176,6 +194,141 @@ fn color_at(image: &RgbaImage, x: Pixels, y: Pixels) -> [u8; 3] {
         .get_pixel((f32::from(x) * scale) as u32, (f32::from(y) * scale) as u32)
         .0;
     [r, g, b]
+}
+
+/// The marks beside the code are drawn, in the colors of every theme.
+#[test]
+fn a_breakpoint_is_drawn_beside_its_line_in_every_theme() {
+    let mut cx = context();
+    let scratch = Scratch::new();
+    let (window, ide) = open(&mut cx, &scratch);
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_action(Box::new(ToggleBreakpoint), cx);
+        window.dispatch_action(Box::new(ShowBreakpoints), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (colors, name) in THEMES {
+        set_colors(&mut cx, window, colors);
+        let image = picture(&mut cx, window, &format!("breakpoint-{name}"));
+        let (first, second) = (mark(&mut cx, &ide, 0), mark(&mut cx, &ide, 1));
+        let background = color_at(&image, first.right() + px(400.), first.bottom() + px(100.));
+        let drawn = [ink(&image, first, background), ink(&image, second, background)];
+        assert!(drawn[0] > 60 && drawn[1] == 0, "{name}: {drawn:?} pixels of ink");
+    }
+}
+
+/// Every theme, with its name in the pictures.
+const THEMES: [(Colors, &str); 3] = [
+    (Colors::Light, "light"),
+    (Colors::Dark, "dark"),
+    (Colors::ClassicBlue, "blue"),
+];
+
+/// Shows the window in these colors.
+fn set_colors(cx: &mut HeadlessAppContext, window: AnyWindowHandle, colors: Colors) {
+    cx.update_window(window, |_, window, cx| {
+        let settings = Settings {
+            colors,
+            ..Settings::default()
+        };
+        crate::look::apply(&settings, window.appearance(), cx);
+        Theme::global_mut(cx).mono_font_family = CODE_FONT.into();
+        window.refresh();
+    })
+    .unwrap();
+    cx.run_until_parked();
+    bounds(cx, window, "status");
+}
+
+/// Where the mark of a row of the code is drawn: left of the line numbers.
+fn mark(cx: &mut HeadlessAppContext, ide: &Entity<Ide>, row: usize) -> Bounds<Pixels> {
+    let row = cx.update(|cx| ide.read(cx).editor().read(cx).row_bounds(row).expect("in view"));
+    Bounds::new(row.origin, size(row.size.height, row.size.height))
+}
+
+/// The line that runs next, the call that has not returned, the call stack and the values are drawn in every theme.
+#[test]
+fn a_stop_is_drawn_in_every_theme() {
+    let mut cx = context();
+    let scratch = Scratch::new();
+    let program = scratch.0.join("game.bas");
+    let code = "x = 21\nshow x\nEND\n\nSUB show (n)\n  total = n * 2\n  PRINT total\nEND SUB\n";
+    std::fs::write(&program, code).unwrap();
+    let (client, debugger) = StandIn::client();
+    let (window, ide) = open_with(&mut cx, &scratch, |setup| {
+        setup.files.push(program.clone());
+        setup.debugger = Some(Rc::new(move || client.clone()));
+    });
+    // What the cursor's own line looks like, for the difference.
+    let cursor_line = THEMES.map(|(colors, name)| {
+        set_colors(&mut cx, window, colors);
+        let image = picture(&mut cx, window, &format!("cursor-{name}"));
+        let first = mark(&mut cx, &ide, 0);
+        color_at(&image, first.right() + px(400.), first.center().y)
+    });
+    let place = json!({ "path": program });
+    let frames = json!({ "stackFrames": [
+        { "id": 100, "name": "SUB show", "line": 7, "source": place },
+        { "id": 200, "name": "Main module", "line": 2, "source": place },
+    ] });
+    debugger.answer("stackTrace", move |_| Ok(frames.clone()));
+    let total = with_values(&debugger, 21);
+    let built = Built {
+        executable: Some(scratch.0.join("game.exe")),
+        messages: Vec::new(),
+        output: String::new(),
+    };
+    cx.update_window(window, |_, window, cx| {
+        ide.update(cx, |ide, cx| ide.debug_built(built, First::Breakpoint, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let stopped = json!({ "reason": "breakpoint", "threadId": 7 });
+    debugger.event("stopped", stopped.clone());
+    cx.run_until_parked();
+    // At the second stop a value has changed.
+    *total.lock().unwrap() = 42;
+    debugger.event("stopped", stopped);
+    cx.run_until_parked();
+    bounds(&mut cx, window, "status");
+    cx.update_window(window, |_, window, cx| window.click(("open-value", 4usize), cx))
+        .unwrap();
+    cx.run_until_parked();
+    for (frame, row, what) in [(0usize, 6, "stop"), (1, 1, "call")] {
+        bounds(&mut cx, window, "status");
+        cx.update_window(window, |_, window, cx| window.click(("frame", frame), cx))
+            .unwrap();
+        cx.run_until_parked();
+        let left = bounds(&mut cx, window, "left-panel");
+        assert_eq!(
+            left.size.width,
+            px(280.),
+            "both side panels opened at once, each at its own size"
+        );
+        let close = bounds(&mut cx, window, "close-left");
+        assert!(close.right() <= left.right(), "the ✕ is in the panel: {close:?}");
+        for ((colors, name), cursor_line) in THEMES.into_iter().zip(cursor_line) {
+            set_colors(&mut cx, window, colors);
+            let image = picture(&mut cx, window, &format!("{what}-{name}"));
+            let marked = mark(&mut cx, &ide, row);
+            let text = |cx: &mut HeadlessAppContext, row| {
+                cx.update(|cx| {
+                    let state = ide.read(cx).editor().read(cx);
+                    let end = state.text().line_end_offset(row);
+                    state.range_to_bounds(&(end..end)).expect("in view").right()
+                })
+            };
+            let (y, x) = (marked.center().y, text(&mut cx, row) + px(40.));
+            let (band, plain) = (color_at(&image, x, y), color_at(&image, x, y + marked.size.height));
+            for (other, says) in [(plain, "an empty line"), (cursor_line, "the cursor's line")] {
+                let differs: u32 = band.iter().zip(other).map(|(a, b)| u32::from(a.abs_diff(b))).sum();
+                assert!(differs > 24, "{what}, {name}: {band:?} is like {says}, {other:?}");
+            }
+            let drawn = ink(&image, marked, band);
+            assert!(drawn > 30, "{what}, {name}: {drawn} pixels of ink");
+        }
+    }
 }
 
 #[test]

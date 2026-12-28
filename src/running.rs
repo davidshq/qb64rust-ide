@@ -7,11 +7,14 @@ use std::time::Duration;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 
+use super::debugging::{First, Session};
 use super::tabs::Tab;
 use super::{BottomTab, Ide, Status, no_compiler, status_label};
 use crate::compiler::{self, Severity};
 use crate::files::{Encoding, name_of, same_path};
-use crate::menus::{BuildProgram, CheckProgram, CloseArguments, OwnConsole, RunProgram, SetArguments, StopProgram};
+use crate::menus::{
+    BuildProgram, CheckProgram, CloseArguments, OwnConsole, RunPlain, RunProgram, SetArguments, StopProgram,
+};
 use crate::program::{ConsoleText, Kind, Program, kind_of, typed_line};
 use crate::run_options::Options;
 
@@ -29,6 +32,8 @@ const QUIET_LOOKS: u32 = 5;
 pub enum Goal {
     /// Build the program and start it.
     Run,
+    /// Build it for the debugger, and start it with that.
+    Debug(First),
     /// Build it only.
     Build,
     /// Look for errors without building.
@@ -38,14 +43,61 @@ pub enum Goal {
 /// A program that was started and runs still.
 pub struct Running {
     /// Its number.
-    id: u64,
+    pub id: u64,
     /// The name of its executable.
-    name: String,
-    program: Program,
+    pub name: String,
+    /// Its main file.
+    pub source: PathBuf,
+    pub exe: PathBuf,
+    /// What it gets as its command line.
+    pub arguments: String,
+    /// Whether its console is the Output tab.
+    pub piped: bool,
+    /// The program; `None` until the debugger has started it. With the debugger it is the command that became the
+    /// program.
+    program: Option<Program>,
+    /// The session with the debugger, for a program that runs with it.
+    pub debug: Option<Box<Session>>,
     /// The encoding of its strings, for what is typed.
     encoding: Encoding,
+    /// What was typed before the debugger had started it.
+    typed: Vec<Vec<u8>>,
     /// The looks without new text since it ended.
     quiet: u32,
+}
+
+impl Running {
+    /// The program is there now, and gets what was typed for it.
+    pub fn started(&mut self, program: Program) {
+        for line in std::mem::take(&mut self.typed) {
+            program.send(line);
+        }
+        self.program = Some(program);
+    }
+
+    /// Ends it now, and waits until it is gone, so that its executable can be written again.
+    pub fn stop(&mut self) {
+        if let Some(session) = &self.debug {
+            session.end();
+        }
+        if let Some(program) = &mut self.program {
+            program.stop();
+        }
+    }
+
+    /// How it ended, with its exit code when it has one, or `None` while it runs.
+    fn ended(&mut self) -> Option<std::io::Result<Option<i32>>> {
+        if let Some(session) = &self.debug {
+            return session.ended.map(Ok);
+        }
+        let ended = self.program.as_mut()?.ended()?;
+        Some(ended.map(|status| status.code()))
+    }
+
+    /// What it has printed since the last time, and whether more can come.
+    fn read(&self) -> (Vec<u8>, bool) {
+        self.program.as_ref().map_or_else(Default::default, Program::read)
+    }
 }
 
 /// The question for a program's command line, above the code.
@@ -84,7 +136,7 @@ impl Ide {
     }
 
     /// Whether the user chose the path of a program. One that is not open is on disk, so it has a name.
-    fn is_named(&self, path: &Path) -> bool {
+    pub(super) fn is_named(&self, path: &Path) -> bool {
         self.tab_of(path).is_none_or(|ix| self.tabs[ix].named)
     }
 
@@ -109,8 +161,18 @@ impl Ide {
         }
     }
 
-    /// F5: builds the program that the file in front belongs to, and starts it.
+    /// F5: builds the program that the file in front belongs to, and starts it with the debugger. One that is stopped
+    /// goes on instead.
     pub(super) fn run_program(&mut self, _: &RunProgram, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_stop() {
+            self.continue_program(window, cx);
+        } else {
+            self.start_build(Goal::Debug(First::Breakpoint), window, cx);
+        }
+    }
+
+    /// Ctrl+F5: builds the program and starts it without the debugger.
+    pub(super) fn run_plain(&mut self, _: &RunPlain, window: &mut Window, cx: &mut Context<Self>) {
         self.start_build(Goal::Run, window, cx);
     }
 
@@ -126,7 +188,7 @@ impl Ide {
 
     /// Saves the changed files of the program that the file in front belongs to, then builds or checks it. A program
     /// never saved is built from its temporary file.
-    fn start_build(&mut self, goal: Goal, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_build(&mut self, goal: Goal, window: &mut Window, cx: &mut Context<Self>) {
         if self.building {
             return;
         }
@@ -164,20 +226,27 @@ impl Ide {
         if goal != Goal::Check {
             // Windows does not let the compiler write over a program that runs.
             let executable = compiler::executable_for(&source);
-            self.stop_where(|program| same_path(&program.exe, &executable), window, cx);
+            self.stop_where(|running| same_path(&running.exe, &executable), window, cx);
+        }
+        if matches!(goal, Goal::Debug(_)) {
+            self.note_built_texts();
         }
         self.goal = goal;
         self.building = true;
         self.messages.clear();
         self.say(Status::Building, cx);
         // What is typed for the program is sent as its strings are. The answer comes while it is built.
-        let declared = (goal == Goal::Run).then(|| self.ask_declared(&source, cx)).flatten();
+        let runs = matches!(goal, Goal::Run | Goal::Debug(_));
+        let declared = runs.then(|| self.ask_declared(&source, cx)).flatten();
         let toolchain = self.setup.toolchain.clone();
         let folder = self.setup.untitled_folder.join("check");
         let build = cx.background_spawn(async move {
             match goal {
                 Goal::Check => compiler::check(&compiler, &source, &folder),
-                Goal::Run | Goal::Build => compiler::build(&compiler, toolchain.as_deref(), &source),
+                Goal::Run | Goal::Build | Goal::Debug(_) => {
+                    let debug = matches!(goal, Goal::Debug(_));
+                    compiler::build(&compiler, toolchain.as_deref(), &source, debug)
+                }
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -199,7 +268,7 @@ impl Ide {
         self.building = false;
         self.messages = built.messages;
         self.build_output = Some(built.output);
-        if !self.programs.iter().any(|running| running.program.piped()) {
+        if !self.programs.iter().any(|running| running.piped) {
             self.console = None;
         }
         self.show_output_text(window, cx);
@@ -215,15 +284,22 @@ impl Ide {
                 many => format!("No errors found, {many} warnings"),
             }),
             (Goal::Build, Some(exe), None) => Status::Note(format!("Built {}", name_of(exe))),
-            (Goal::Run, Some(exe), None) => self.start_program(exe, window, cx),
+            (Goal::Run, Some(exe), None) => self.start_program(exe, None, window, cx),
+            (Goal::Debug(first), Some(exe), None) => self.start_program(exe, Some(first), window, cx),
             (_, None, None) => Status::Problem("The build gave no program".into()),
         };
         cx.notify();
     }
 
     /// Starts a built program, with its console in the Output tab unless it has none or the user wants a window for it.
-    /// The answer is what the status line then says.
-    pub(super) fn start_program(&mut self, exe: &Path, window: &mut Window, cx: &mut Context<Self>) -> Status {
+    /// With `first` the debugger starts it. The answer is what the status line then says.
+    fn start_program(
+        &mut self,
+        exe: &Path,
+        first: Option<First>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Status {
         let source = self.built.clone().unwrap_or_else(|| self.tab().path.clone());
         let options = self.run_options.get(&source, self.is_named(&source));
         let kind = kind_of(exe);
@@ -231,20 +307,39 @@ impl Ide {
         let piped = kind != Kind::Window && !(cfg!(windows) && options.own_window);
         if piped {
             // The Output tab shows one program.
-            self.stop_where(Program::piped, window, cx);
+            self.stop_where(|running| running.piped, window, cx);
         }
-        let program = match Program::start(exe, &options.arguments, piped) {
-            Ok(program) => program,
-            Err(error) => return Status::Problem(format!("The program did not start: {error}")),
+        let name = name_of(exe);
+        let mut status = Status::Running(name.clone());
+        let mut debug = None;
+        if first.is_some() {
+            // So do the debugger's panels.
+            self.stop_where(|running| running.debug.is_some(), window, cx);
+            match self.start_debugger(exe) {
+                Ok(session) => debug = Some(session),
+                Err(why) => status = Status::Undebugged(name.clone(), why),
+            }
+        }
+        let program = match debug {
+            Some(_) => None,
+            None => match Program::start(exe, &options.arguments, piped) {
+                Ok(program) => Some(program),
+                Err(error) => return Status::Problem(format!("The program did not start: {error}")),
+            },
         };
         let id = self.next_program;
         self.next_program += 1;
-        let name = name_of(exe);
         self.programs.push(Running {
             id,
-            name: name.clone(),
+            name,
+            source,
+            exe: exe.to_path_buf(),
+            arguments: options.arguments,
+            piped,
             program,
+            debug,
             encoding: self.strings,
+            typed: Vec::new(),
             quiet: 0,
         });
         if piped {
@@ -269,7 +364,10 @@ impl Ide {
             }
         })
         .detach();
-        Status::Running(name)
+        if let Some(first) = first {
+            self.begin_session(id, first, window, cx);
+        }
+        status
     }
 
     /// Shows what a program printed since the last look, and notices its end. The answer is whether to look again.
@@ -279,8 +377,8 @@ impl Ide {
         };
         let running = &mut self.programs[ix];
         // Its end is asked for first: what it printed before that is in the pipe by then.
-        let ended = running.program.ended();
-        let (bytes, more) = running.program.read();
+        let ended = running.ended();
+        let (bytes, more) = running.read();
         running.quiet = if ended.is_some() && bytes.is_empty() {
             running.quiet + 1
         } else {
@@ -288,16 +386,14 @@ impl Ide {
         };
         let quiet = running.quiet;
         self.add_console_text(id, &bytes, window, cx);
-        let Some(status) = ended else { return true };
+        let Some(code) = ended else { return true };
         if more && quiet < QUIET_LOOKS {
             return true;
         }
         let name = &self.programs[ix].name;
-        let line = match status {
-            Ok(status) => match status.code() {
-                Some(0) | None => format!("{name} ended"),
-                Some(code) => format!("{name} ended with exit code {code}"),
-            },
+        let line = match code {
+            Ok(Some(0) | None) => format!("{name} ended"),
+            Ok(Some(code)) => format!("{name} ended with exit code {code}"),
             Err(error) => format!("{name}: {error}"),
         };
         self.program_gone(ix, line, window, cx);
@@ -322,30 +418,38 @@ impl Ide {
 
     /// Takes a program that ended from the list, and says `line` about it. The keys go back to the code if they were in
     /// its box.
-    fn program_gone(&mut self, ix: usize, line: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn program_gone(&mut self, ix: usize, line: String, window: &mut Window, cx: &mut Context<Self>) {
         let gone = self.programs.remove(ix);
-        if gone.program.piped() && self.program_input.focus_handle(cx).is_focused(window) {
+        if gone.piped && self.program_input.focus_handle(cx).is_focused(window) {
             self.give_keys(self.tab().editor.focus_handle(cx), window, cx);
         }
-        if matches!(&self.status, Status::Running(name) if *name == gone.name) {
+        let about = match &self.status {
+            Status::Running(name) | Status::Undebugged(name, _) => *name == gone.name,
+            Status::Stopped(_) => gone.debug.is_some(),
+            _ => false,
+        };
+        if about {
             self.status = Status::Ended(line);
+        }
+        if gone.debug.is_some() {
+            self.session_over(window, cx);
         }
         cx.notify();
     }
 
     /// Ends the program at `ix` now, and shows what it had printed.
-    fn stop_at(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn stop_at(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let running = &mut self.programs[ix];
-        running.program.stop();
+        running.stop();
         let (id, line) = (running.id, format!("{} was stopped", running.name));
-        let bytes = running.program.read().0;
+        let bytes = running.read().0;
         self.add_console_text(id, &bytes, window, cx);
         self.program_gone(ix, line, window, cx);
     }
 
     /// Ends the programs that `which` names.
-    fn stop_where(&mut self, which: impl Fn(&Program) -> bool, window: &mut Window, cx: &mut Context<Self>) {
-        while let Some(ix) = self.programs.iter().position(|running| which(&running.program)) {
+    fn stop_where(&mut self, which: impl Fn(&Running) -> bool, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(ix) = self.programs.iter().position(&which) {
             self.stop_at(ix, window, cx);
         }
     }
@@ -357,20 +461,26 @@ impl Ide {
         }
     }
 
-    /// Ends the programs whose console is in the Output tab, when the window closes.
+    /// Ends the programs whose console is in the Output tab and one that runs with the debugger, when the window closes.
     pub(super) fn stop_consoles(&mut self) {
-        self.programs.retain(|running| !running.program.piped());
+        self.programs.retain_mut(|running| {
+            let ends = running.piped || running.debug.is_some();
+            if ends {
+                running.stop();
+            }
+            !ends
+        });
     }
 
     /// The name of the program whose console is in the Output tab, while it runs.
     pub(super) fn program_in_output(&self) -> Option<String> {
-        let running = self.programs.iter().find(|running| running.program.piped());
+        let running = self.programs.iter().find(|running| running.piped);
         running.map(|running| running.name.clone())
     }
 
     /// Enter in the box under the Output tab: gives the line to the program, and shows it as a console does.
     pub(super) fn type_to_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(running) = self.programs.iter().find(|running| running.program.piped()) else {
+        let Some(running) = self.programs.iter_mut().find(|running| running.piped) else {
             return;
         };
         let line = self.program_input.read(cx).value().to_string();
@@ -384,7 +494,10 @@ impl Ide {
             return;
         };
         let id = running.id;
-        running.program.send(bytes.clone());
+        match &running.program {
+            Some(program) => program.send(bytes.clone()),
+            None => running.typed.push(bytes.clone()),
+        }
         self.add_console_text(id, &bytes, window, cx);
         self.program_input
             .update(cx, |input, cx| input.set_value("", window, cx));
@@ -491,7 +604,7 @@ impl Ide {
     }
 
     /// Keeps the options of a program.
-    fn set_options(&mut self, path: &Path, named: bool, options: Options, cx: &mut Context<Self>) {
+    pub(super) fn set_options(&mut self, path: &Path, named: bool, options: Options, cx: &mut Context<Self>) {
         if let Err(error) = self.run_options.set(path, named, options) {
             let why = format!("How this program is run could not be kept for the next start: {error}");
             self.say(Status::Problem(why), cx);

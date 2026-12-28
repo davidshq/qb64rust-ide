@@ -13,6 +13,7 @@ actions!(
     ide,
     [
         RunProgram,
+        RunPlain,
         BuildProgram,
         CheckProgram,
         StopProgram,
@@ -66,7 +67,27 @@ actions!(
         ShowSettings,
         LargerText,
         SmallerText,
-        NormalText
+        NormalText,
+        ToggleBreakpoint,
+        RemoveBreakpoints,
+        ShowBreakpoints,
+        StepOver,
+        StepInto,
+        StepOut,
+        RunToCursor,
+        PauseProgram,
+        StopAtErrors,
+        ShowCallStack,
+        ShowVariables,
+        ShowWatch,
+        WatchName,
+        PreviousRow,
+        NextRow,
+        OpenRow,
+        CloseRow,
+        ChangeValue,
+        CancelChange,
+        StopWatching
     ]
 );
 
@@ -93,6 +114,29 @@ pub const ARGUMENTS_CONTEXT: &str = "IdeArguments";
 /// The key context of the code while a snippet is filled in, where Tab goes to its next place.
 pub const SNIPPET_CONTEXT: &str = "IdeSnippet";
 
+/// The key context of the lists of values, where the arrows choose a row and Enter changes its value.
+pub const VALUES_CONTEXT: &str = "IdeValues";
+
+/// The key context of the box that a value is typed in, where Esc closes it.
+pub const VALUE_BOX_CONTEXT: &str = "IdeValueBox";
+
+/// What a program that runs with the debugger does, as far as the menus depend on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Debugging {
+    /// There is none.
+    #[default]
+    No,
+    /// The debugger starts it.
+    Starts,
+    /// It runs.
+    Runs,
+    /// It is stopped.
+    Stopped {
+        /// Whether it is in a SUB or FUNCTION, which can return.
+        can_step_out: bool,
+    },
+}
+
 /// What the menus depend on.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MenuState {
@@ -110,6 +154,14 @@ pub struct MenuState {
     pub can_read_again: bool,
     /// The encoding of the file in front.
     pub encoding: Encoding,
+    /// Whether any file has a breakpoint.
+    pub breakpoints: bool,
+    /// What the debugged program does.
+    pub debugging: Debugging,
+    /// Whether an error stops the program that Run runs.
+    pub stops_at_errors: bool,
+    /// Whether the debugged program has stopped once, which its tabs wait for.
+    pub has_stopped: bool,
 }
 
 /// Binds the keys. Called once, before the window opens.
@@ -126,15 +178,27 @@ pub fn set_menus(state: &MenuState, cx: &mut App) {
 fn bind_keys(cx: &mut App) {
     let mac = cfg!(target_os = "macos");
     cx.bind_keys([
-        // Ctrl+F5 will run without the debugger, and F5 with it (study 01 §2); until there is a debugger both run.
-        // F5 is bound last, so that it is the key the menu shows.
-        KeyBinding::new(if mac { "cmd-f5" } else { "ctrl-f5" }, RunProgram, None),
+        // As in Visual Studio, F5 runs with the debugger and Ctrl+F5 without (study 01 §2).
         KeyBinding::new("f5", RunProgram, None),
+        KeyBinding::new(if mac { "cmd-f5" } else { "ctrl-f5" }, RunPlain, None),
         // Visual Studio's keys for a build, for compiling one file, and for ending the program.
         KeyBinding::new(if mac { "cmd-shift-b" } else { "ctrl-shift-b" }, BuildProgram, None),
         KeyBinding::new(if mac { "cmd-f7" } else { "ctrl-f7" }, CheckProgram, None),
         KeyBinding::new("shift-f5", StopProgram, None),
         KeyBinding::new("escape", CloseArguments, Some(ARGUMENTS_CONTEXT)),
+        // The debugger's keys are Visual Studio's (design D11 of `debugger`).
+        KeyBinding::new("f9", ToggleBreakpoint, None),
+        KeyBinding::new("f10", StepOver, None),
+        KeyBinding::new("f11", StepInto, None),
+        KeyBinding::new("shift-f11", StepOut, None),
+        KeyBinding::new(if mac { "cmd-f10" } else { "ctrl-f10" }, RunToCursor, None),
+        KeyBinding::new("up", PreviousRow, Some(VALUES_CONTEXT)),
+        KeyBinding::new("down", NextRow, Some(VALUES_CONTEXT)),
+        KeyBinding::new("right", OpenRow, Some(VALUES_CONTEXT)),
+        KeyBinding::new("left", CloseRow, Some(VALUES_CONTEXT)),
+        KeyBinding::new("enter", ChangeValue, Some(VALUES_CONTEXT)),
+        KeyBinding::new("delete", StopWatching, Some(VALUES_CONTEXT)),
+        KeyBinding::new("escape", CancelChange, Some(VALUE_BOX_CONTEXT)),
         KeyBinding::new("f1", ShowHelp, None),
         KeyBinding::new(if mac { "cmd-s" } else { "ctrl-s" }, SaveProgram, None),
         KeyBinding::new(if mac { "cmd-o" } else { "ctrl-o" }, OpenProgram, None),
@@ -189,6 +253,9 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
     });
     let recent = MenuItem::submenu(menu("Open Recent", recent.collect())).disabled(state.recent.is_empty());
     let is = |encoding| state.encoding == encoding;
+    let stopped = matches!(state.debugging, Debugging::Stopped { .. });
+    // With no program running, a step starts it.
+    let can_step = stopped || state.can_run && state.debugging == Debugging::No;
     let encodings = MenuItem::submenu(menu(
         "Encoding",
         vec![
@@ -264,6 +331,10 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
             "View",
             vec![
                 MenuItem::action("SUBs", ShowSubs),
+                MenuItem::action("Breakpoints", ShowBreakpoints),
+                MenuItem::action("Call Stack", ShowCallStack).disabled(!state.has_stopped),
+                MenuItem::action("Variables", ShowVariables).disabled(!state.has_stopped),
+                MenuItem::action("Watch", ShowWatch).disabled(!state.has_stopped),
                 MenuItem::action("Problems", ShowProblems),
                 MenuItem::action("Output", ShowOutput),
                 MenuItem::separator(),
@@ -279,6 +350,7 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
             "Run",
             vec![
                 MenuItem::action("Run", RunProgram).disabled(!state.can_run),
+                MenuItem::action("Run Without the Debugger", RunPlain).disabled(!state.can_run),
                 MenuItem::action("Stop", StopProgram).disabled(!state.running),
                 MenuItem::separator(),
                 MenuItem::action("Build Only", BuildProgram).disabled(!state.can_run),
@@ -289,6 +361,25 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
                 MenuItem::action("Console in Its Own Window", OwnConsole)
                     .checked(state.own_console)
                     .disabled(!cfg!(windows)),
+            ],
+        ),
+        menu(
+            "Debug",
+            vec![
+                MenuItem::action("Continue", RunProgram).disabled(!stopped),
+                MenuItem::action("Step Over", StepOver).disabled(!can_step),
+                MenuItem::action("Step Into", StepInto).disabled(!can_step),
+                MenuItem::action("Step Out", StepOut)
+                    .disabled(state.debugging != Debugging::Stopped { can_step_out: true }),
+                MenuItem::action("Run to the Cursor", RunToCursor)
+                    .disabled(!state.can_run || state.debugging == Debugging::Starts),
+                MenuItem::action("Pause", PauseProgram).disabled(state.debugging != Debugging::Runs),
+                MenuItem::separator(),
+                MenuItem::action("Breakpoint on This Line", ToggleBreakpoint),
+                MenuItem::action("Remove All Breakpoints", RemoveBreakpoints).disabled(!state.breakpoints),
+                MenuItem::action("Stop Where an Error Happens", StopAtErrors).checked(state.stops_at_errors),
+                MenuItem::separator(),
+                MenuItem::action("Watch This Name", WatchName),
             ],
         ),
         menu(

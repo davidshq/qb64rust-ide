@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use anyhow::{Result, anyhow};
 use gpui_kit::component::input::{
@@ -15,15 +15,18 @@ use gpui_kit::component::input::{
 use gpui_kit::{App, AppContext as _, Task, Window};
 use lsp_types::{
     CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit,
-    GotoDefinitionResponse, Hover, LocationLink, SemanticTokens, SemanticTokensLegend, TextEdit,
+    GotoDefinitionResponse, Hover, HoverContents, LocationLink, MarkedString, MarkupContent, MarkupKind,
+    SemanticTokens, SemanticTokensLegend, TextEdit,
 };
 use serde_json::{Value, json};
 
+use crate::dap_client::DapClient;
 use crate::edits;
 use crate::files::Encoding;
 use crate::highlight;
 use crate::lsp_client::{Answer, LspClient};
 use crate::snippets::{Offer, Snippet, Snippets};
+use crate::values;
 
 /// The open document as the server knows it: its address, and the text last sent.
 pub struct Document {
@@ -231,7 +234,7 @@ fn line_before(text: &Rope, offset: usize) -> String {
 
 /// Whether the end of `line` is inside a string or a comment (`'`, or `REM` where a statement starts), where no
 /// name is offered, as VS Code offers none there by default.
-fn in_string_or_comment(line: &str) -> bool {
+pub fn in_string_or_comment(line: &str) -> bool {
     let mut in_string = false;
     let mut statement_start = true;
     let chars: Vec<char> = line.chars().collect();
@@ -290,10 +293,78 @@ fn keep_matching(items: Vec<lsp_types::CompletionItem>, typed: &str) -> Vec<lsp_
     kept
 }
 
-impl HoverProvider for ServerProviders {
+/// Where a program is stopped: its debugger, and the number of the SUB that is shown. The window puts it here before each
+/// frame.
+#[derive(Default)]
+pub struct StoppedAt(RefCell<Option<(Weak<DapClient>, i64)>>);
+
+impl StoppedAt {
+    /// Sets it; `None` while no program is stopped.
+    pub fn set(&self, stopped: Option<(Weak<DapClient>, i64)>) {
+        *self.0.borrow_mut() = stopped;
+    }
+}
+
+/// What the mouse over the code shows: the value of a variable while the program is stopped, and what the server says.
+pub struct CodeHover {
+    /// The document, when there is a server.
+    pub document: Option<Rc<Document>>,
+    /// Where the program is stopped.
+    pub stopped: Rc<StoppedAt>,
+}
+
+impl HoverProvider for CodeHover {
     fn hover(&self, text: &Rope, offset: usize, _window: &mut Window, cx: &mut App) -> Task<Result<Option<Hover>>> {
-        let waiting = self.document.ask("textDocument/hover", text, offset);
-        cx.background_spawn(async move { answer(waiting).await })
+        let said = self
+            .document
+            .as_ref()
+            .map(|document| document.ask("textDocument/hover", text, offset));
+        let stopped = self.stopped.0.borrow().clone();
+        let stopped = stopped.and_then(|(client, frame)| Some((client.upgrade()?, frame)));
+        let value = stopped.and_then(|(client, frame)| {
+            let before = line_before(text, offset);
+            let after: String = text.chars_at(offset).take_while(|c| *c != '\n').collect();
+            let name = values::place_at(&format!("{before}{after}"), before.len())?;
+            (!in_string_or_comment(&before)).then(|| values::under_mouse(client, name, frame))
+        });
+        cx.background_spawn(async move {
+            let value = match value {
+                Some(value) => value.await,
+                None => None,
+            };
+            let said = match said {
+                Some(said) => answer(said).await,
+                None => Ok(None),
+            };
+            match value {
+                Some(value) => Ok(Some(with_value(&value, said.ok().flatten()))),
+                None => said,
+            }
+        })
+    }
+}
+
+/// The hover of a variable: its value and its type, over what the server says about it.
+fn with_value((value, kind): &(String, String), said: Option<Hover>) -> Hover {
+    let marked = |text: MarkedString| match text {
+        MarkedString::String(text) => text,
+        MarkedString::LanguageString(code) => format!("```{}\n{}\n```", code.language, code.value),
+    };
+    let mut text = format!("````\n{value}\n````\n\n{kind}");
+    if let Some(said) = said {
+        let said = match said.contents {
+            HoverContents::Scalar(said) => marked(said),
+            HoverContents::Array(said) => said.into_iter().map(marked).collect::<Vec<_>>().join("\n\n"),
+            HoverContents::Markup(said) => said.value,
+        };
+        text = format!("{text}\n\n---\n\n{said}");
+    }
+    Hover {
+        contents: HoverContents::Markup(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value: text,
+        }),
+        range: None,
     }
 }
 

@@ -2,10 +2,11 @@
 //! D3 to D5 of the OpenSpec change `run-commands`). Nothing here knows about the window.
 
 use std::io::{Read, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_channel};
 
+use crate::dap_client::RunCommand;
 use crate::files::{Encoding, choose_encoding, decode};
 
 /// The most text of a program that is kept. When there is more, the oldest lines go.
@@ -58,9 +59,47 @@ fn give_arguments(command: &mut Command, typed: &str) {
     }
 }
 
-/// Gives `command` the command line the user typed, split at its blanks but for those inside quotes.
+/// Gives `command` the command line the user typed.
 #[cfg(not(windows))]
 fn give_arguments(command: &mut Command, typed: &str) {
+    command.args(words(typed));
+}
+
+/// The words of the command line the user typed, as a program finds them on Windows: by the system's own function. The
+/// debugger gives a program words, and puts the quotes around them itself (task 1.3 of the OpenSpec change `debugger`).
+#[cfg(windows)]
+pub fn words(typed: &str) -> Vec<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
+    // The first word is the program's name, which the function reads by another rule.
+    let line: Vec<u16> = "x "
+        .encode_utf16()
+        .chain(typed.trim().encode_utf16())
+        .chain([0])
+        .collect();
+    let mut count = 0;
+    // SAFETY: the line ends in 0. The answer is null or an array of `count` texts that end in 0, freed once after its
+    // last use.
+    unsafe {
+        let found = CommandLineToArgvW(line.as_ptr(), &raw mut count);
+        if found.is_null() {
+            return Vec::new();
+        }
+        let words = (1..usize::try_from(count).unwrap_or(0)).map(|ix| {
+            let text = *found.add(ix);
+            let length = (0..).take_while(|at| *text.add(*at) != 0).count();
+            String::from_utf16_lossy(std::slice::from_raw_parts(text, length))
+        });
+        let words = words.collect();
+        LocalFree(found.cast());
+        words
+    }
+}
+
+/// The words of the command line the user typed, split at its blanks but for those inside quotes.
+#[cfg(not(windows))]
+pub fn words(typed: &str) -> Vec<String> {
+    let mut words = Vec::new();
     let mut argument: Option<String> = None;
     let mut quote = None;
     for c in typed.chars() {
@@ -71,16 +110,24 @@ fn give_arguments(command: &mut Command, typed: &str) {
                 argument.get_or_insert_default();
             }
             None if c.is_whitespace() => {
-                if let Some(whole) = argument.take() {
-                    command.arg(whole);
-                }
+                words.extend(argument.take());
             }
             _ => argument.get_or_insert_default().push(c),
         }
     }
-    if let Some(last) = argument {
-        command.arg(last);
-    }
+    words.extend(argument);
+    words
+}
+
+/// Where a started program's console is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Console {
+    /// Its text and input go over pipes, and no window opens for them.
+    Piped,
+    /// In a window of its own, which Windows opens for a console program.
+    Own,
+    /// Nowhere.
+    None,
 }
 
 /// The two ends of a program's console.
@@ -91,11 +138,11 @@ struct Pipes {
 
 /// A started program.
 pub struct Program {
-    /// Its executable.
-    pub exe: PathBuf,
     child: Child,
     /// Its console's text and input; `None` for a program in a window of its own.
     pipes: Option<Pipes>,
+    /// Whether it goes on when nothing here holds it any more.
+    stays: bool,
 }
 
 impl Program {
@@ -107,17 +154,44 @@ impl Program {
             command.current_dir(folder);
         }
         give_arguments(&mut command, arguments);
-        if piped {
-            crate::compiler::no_console_window(&mut command);
-            command
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-        } else {
-            own_console(&mut command);
+        let console = if piped { Console::Piped } else { Console::Own };
+        Self::spawn(command, console, !piped)
+    }
+
+    /// Runs the command that the debugger wants run and that becomes the program.
+    pub fn run(run: &RunCommand, console: Console) -> std::io::Result<Self> {
+        let Some((program, arguments)) = run.args.split_first() else {
+            return Err(std::io::Error::other("the debugger named no command"));
+        };
+        let mut command = Command::new(program);
+        command.args(arguments);
+        if let Some(folder) = &run.folder {
+            command.current_dir(folder);
+        }
+        for (name, value) in &run.variables {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        Self::spawn(command, console, false)
+    }
+
+    /// Starts `command`, which is the program or becomes it.
+    fn spawn(mut command: Command, console: Console, stays: bool) -> std::io::Result<Self> {
+        match console {
+            Console::Piped => {
+                crate::compiler::no_console_window(&mut command);
+                command
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+            }
+            Console::Own => own_console(&mut command),
+            Console::None => crate::compiler::no_console_window(&mut command),
         }
         let mut child = command.spawn()?;
-        let pipes = piped.then(|| {
+        let pipes = (console == Console::Piped).then(|| {
             // A bounded channel: a program that prints faster than it is shown waits, as at a console.
             let (text, output) = sync_channel(16);
             if let Some(out) = child.stdout.take() {
@@ -140,16 +214,12 @@ impl Program {
             }
             Pipes { output, input }
         });
-        Ok(Self {
-            exe: exe.to_path_buf(),
-            child,
-            pipes,
-        })
+        Ok(Self { child, pipes, stays })
     }
 
-    /// Whether its console goes through this.
-    pub fn piped(&self) -> bool {
-        self.pipes.is_some()
+    /// The number of its process.
+    pub fn number(&self) -> u32 {
+        self.child.id()
     }
 
     /// What it has printed since the last time, and whether more can come. It does not wait.
@@ -190,9 +260,9 @@ impl Program {
 
 impl Drop for Program {
     /// A program with a window of its own goes on without the IDE. One whose console was here has nothing to show itself
-    /// in, so it ends.
+    /// in, and one that was debugged could be stopped for ever, so these end.
     fn drop(&mut self) {
-        if self.piped() {
+        if !self.stays {
             self.stop();
         }
     }
@@ -379,10 +449,19 @@ mod tests {
         assert_eq!(typed_line("日", Encoding::Cp437), None);
     }
 
+    #[test]
+    fn a_command_line_is_cut_into_words() {
+        assert_eq!(words("  /level 3 "), ["/level", "3"]);
+        assert_eq!(words("\"a b\" c  \"\""), ["a b", "c", ""]);
+        assert!(words("").is_empty());
+        #[cfg(windows)]
+        assert_eq!(words(r#"a\"b "C:\my dir\\" z"#), ["a\"b", r"C:\my dir\", "z"]);
+    }
+
     /// A program of the system that reads commands from its console.
-    fn shell() -> PathBuf {
+    fn shell() -> std::path::PathBuf {
         if cfg!(windows) {
-            PathBuf::from(std::env::var_os("ComSpec").expect("ComSpec is set"))
+            std::env::var_os("ComSpec").expect("ComSpec is set").into()
         } else {
             "/bin/sh".into()
         }
@@ -422,7 +501,7 @@ mod tests {
     #[test]
     fn the_executable_says_whether_it_has_a_console() {
         assert_eq!(kind_of(&shell()), Kind::Console);
-        let folder = PathBuf::from(std::env::var_os("WINDIR").expect("WINDIR is set"));
+        let folder = std::path::PathBuf::from(std::env::var_os("WINDIR").expect("WINDIR is set"));
         assert_eq!(kind_of(&folder.join("explorer.exe")), Kind::Window);
         assert_eq!(kind_of(&folder.join("win.ini")), Kind::Unknown);
     }

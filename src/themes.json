@@ -7,6 +7,7 @@
       "success.background": "#157347"
     },
     "highlight": {
+      "editor.active_line.background": "#0000000a",
       "syntax": {
         "keyword": { "color": "#0433ff" },
         "function": { "color": "#795e26" },
@@ -25,6 +26,7 @@
       "danger.background": "#ff7b72"
     },
     "highlight": {
+      "editor.active_line.background": "#ffffff0e",
       "syntax": {
         "keyword": { "color": "#6cb0f0" },
         "function": { "color": "#dcdcaa" },
@@ -96,7 +98,7 @@
     "highlight": {
       "editor.foreground": "#e4e4e4",
       "editor.background": "#0000aa",
-      "editor.active_line.background": "#0000c4",
+      "editor.active_line.background": "#0000ff4d",
       "editor.line_number": "#a8a8f0",
       "editor.active_line_number": "#ffffff",
       "syntax": {

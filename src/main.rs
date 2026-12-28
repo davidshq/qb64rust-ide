@@ -7,9 +7,16 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod assets;
 mod book;
+mod breakpoints;
+#[cfg(test)]
+mod breakpoints_tests;
 mod comment;
 mod compiler;
+mod dap_client;
+#[cfg(test)]
+mod debugging_tests;
 mod edits;
 mod files;
 #[cfg(test)]
@@ -49,6 +56,7 @@ mod snippets;
 mod tools_tests;
 #[cfg(test)]
 mod typing_tests;
+mod values;
 #[cfg(test)]
 mod window_tests;
 
@@ -107,24 +115,22 @@ fn open_window(files: Vec<std::path::PathBuf>) {
     setup.requests = Some(opening::watch(&setup.data));
     setup.files = files;
     drop(starting);
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run(move |cx| {
-            gpui_kit::init(cx);
-            highlight::register(cx);
-            menus::init(cx);
-            let options = WindowOptions {
-                window_bounds: Some(window_bounds(restored.window, cx)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("QB64Rust IDE".into()),
-                    ..Default::default()
-                }),
+    gpui_kit::application().with_assets(assets::Assets).run(move |cx| {
+        gpui_kit::init(cx);
+        highlight::register(cx);
+        menus::init(cx);
+        let options = WindowOptions {
+            window_bounds: Some(window_bounds(restored.window, cx)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("QB64Rust IDE".into()),
                 ..Default::default()
-            };
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| app::Ide::new(setup, session, restored, window, cx))
-            })
-            .detach_and_log_err(cx);
-            cx.activate(true);
-        });
+            }),
+            ..Default::default()
+        };
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| app::Ide::new(setup, session, restored, window, cx))
+        })
+        .detach_and_log_err(cx);
+        cx.activate(true);
+    });
 }

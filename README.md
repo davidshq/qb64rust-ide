@@ -49,17 +49,30 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 - **Moving around**, in the Search menu: Find, Replace, Find All Uses (Shift+F12), Go to Line (Ctrl+G), and Go Back
   and Go Forward (Alt+Left and Alt+Right) through the places jumped from. View, SUBs (Ctrl+Shift+O) lists every SUB
   and FUNCTION of the open programs, with a box to find one by typing.
-- **A menu bar** with every command and its key: File, Edit, Search, View, Run and Help.
-- **Run** (F5, Ctrl+F5 or the button): saves the program's changed files, builds it with `qb64rust`, and starts
-  it. With an include file in front it builds the program that includes it, which the toolbar names. Until
-  there is a debugger, F5 and Ctrl+F5 do the same. A build that reports errors or warnings opens the Problems
-  tab at the bottom; a click on one goes to its file and line. The Output tab (View, Output) holds everything
-  the last build printed.
+- **A menu bar** with every command and its key: File, Edit, Search, View, Run, Debug and Help.
+- **Run** (F5 or the button): saves the program's changed files, builds it with `qb64rust`, and starts
+  it with the debugger. Ctrl+F5 starts it without. A program that nothing stops looks the same either way. With an
+  include file in front it builds the program that includes it, which the toolbar names. A build that reports errors or
+  warnings opens the Problems tab at the bottom; a click on one goes to its file and line. The Output tab (View, Output)
+  holds everything the last build printed.
+- **The debugger.** The program stops at a breakpoint (F9 or a click beside the line number), where a runtime error
+  happens, with Pause, or at its first line when F10 or F11 starts it.
+  - From a stop: F5 goes on, F10 steps over, F11 steps into a SUB, Shift+F11 steps out of it, Ctrl+F10 runs to the cursor,
+    and Shift+F5 ends the program.
+  - Call Stack, on the left, lists the SUBs that called each other. A click on one shows its line and its variables.
+  - Variables, on the right, shows what each variable holds, with what changed since the last stop in color. Arrays and
+    TYPEs open. A double-click changes a number or a string. Watch keeps the names you choose, for each program. The mouse
+    on a name in the code shows its value.
+  - Breakpoints stay with their lines while you type, and come back after a restart. View, Breakpoints lists them.
+  - A program with `ON ERROR` stops at each error, also at those it handles. Continue goes on into the handler. Stop Where
+    an Error Happens, in the Debug menu, turns these stops off for that program.
+  - A stopped program does not draw its window. If another window covers it, what it showed comes back when it goes on.
 - **A console program runs in the Output tab.** Its text appears there and stays after it ends, and a box under it
   takes what the program asks for. Run, Console in Its Own Window gives it a window instead, as a program needs that
   uses colors, `LOCATE` or `INKEY$`. Stop (Shift+F5) ends a program that hangs.
-- **Build Only** (Ctrl+Shift+B) makes the program and does not start it. **Check Without Building** (Ctrl+F7) lists the
-  errors and the warnings about likely mistakes, and leaves no file behind.
+- **Build Only** (Ctrl+Shift+B) makes the program and does not start it. Use it for a program you give to others: F5
+  leaves a larger one, built for the debugger. **Check Without Building** (Ctrl+F7) lists the errors and the warnings about
+  likely mistakes, and leaves no file behind.
 - **Command Line** (Run menu) sets what the program finds in `COMMAND$`. The IDE keeps it for each program, and the
   toolbar shows it.
 - **Scratch Program** (File menu): one program that needs no name and no saving, to try something out. It is there
@@ -70,15 +83,16 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   completion say whether a word comes from QuickBASIC 4.5, QB64pe or QB64Rust (with `qb64rust` 0.11.0
   or later).
 - **About the IDE itself**, in the Help menu. About gives its version, and the compiler in use with its version. **Check
-  the Installation** looks at the compiler, the C++ toolchain, the language server and the help, and builds a small
-  program; for each that fails it says what to do. **Check for a New Version** asks GitHub for the latest release, when it
+  the Installation** looks at the compiler, the C++ toolchain, the language server, the debugger and the help, and builds a
+  small program; for each that fails it says what to do. **Check for a New Version** asks GitHub for the latest release, when it
   is chosen and at no other time.
 - **Examples can be used**: under each example of a help page are Run this example, Open as a new program, and Put
   it in my program.
 - **Colors and text size**: as Windows, light, dark or classic blue. Ctrl+= and Ctrl+- make the text larger and
   smaller. Both are in **Settings** (File menu, Ctrl+,), with everything else that can be set.
-- **Panels**: SUBs on the left, Help, History and Settings on the right, Problems, Output and Find Results at the
-  bottom. Each opens when it has something
+- **Panels**: SUBs and Breakpoints on the left, Help, History and Settings on the right, Problems, Output and Find Results
+  at the bottom. The debugger adds Call Stack, Variables and Watch from a program's first stop to its end. Each opens when
+  it has something
   to show or is chosen in a menu, closes with its ✕ or with Esc, and keeps the size it was given, also after a
   restart. The window opens where it was, and always fits its screen.
 - **Files named on the command line** are opened beside those of the last session. When an IDE runs already, it opens
@@ -137,7 +151,8 @@ The first build compiles gpui and takes several minutes. It needs Rust 1.100 or 
 
 The IDE keeps its own data in `%LOCALAPPDATA%\qb64rust-ide`: the open files and unsaved text (`sessions\`), the
 recent files (`recent.json`), the versions of the history (`history\`), the scratch program (`scratch\scratch.bas`),
-and each program's command line and console choice (`programs.json`). `open\` is where one IDE leaves the names of files
+each program's command line, console choice and watched names (`programs.json`), and the breakpoints
+(`breakpoints.json`). `open\` is where one IDE leaves the names of files
 for another that runs. They stay on this computer. An
 uninstall leaves the folder, so that no work is lost; delete it to remove them. The variable `QB64RUST_IDE_DATA`
 names another folder, for a trial.
@@ -169,7 +184,10 @@ names it.
 
 ## What is not done
 
-- The debugger. QB64Rust has a debug adapter (`qb64rust dap`); this window has no breakpoints or variables yet.
+- Pause while a program waits, in `_LIMIT`, `_DELAY`, `SLEEP` or `INPUT`, stops it but shows no line and no values. Most
+  programs with a window wait in `_LIMIT` nearly all the time. A breakpoint in their loop, which can be set while they run,
+  does stop them at its line. The cause is in QB64Rust's debug adapter (`qb64rust dap`).
+- An Immediate tab, for a statement or an expression typed at a stopped program. Watch takes names only.
 - The examples on the help's pages have no colors.
 - There is no Tree-sitter grammar for QB64. The editor paints colors and error underlines only for a language with
   a grammar, so `qb64` borrows gpui-kit's JSON grammar with no highlights of its own.
@@ -188,16 +206,17 @@ The tests cover the server's message format, the reading of the compiler's outpu
 and search, the contrast of the colors, the settings file and the choice of completions.
 
 The window has tests of its own in `src/window_tests.rs`, `src/files_tests.rs`, `src/tools_tests.rs`,
-`src/typing_tests.rs`, `src/running_tests.rs`, `src/help_tests.rs`, `src/settings_tests.rs`, `src/opening_tests.rs` and
-`src/installation_tests.rs`.
+`src/typing_tests.rs`, `src/running_tests.rs`, `src/help_tests.rs`, `src/settings_tests.rs`, `src/opening_tests.rs`,
+`src/installation_tests.rs`, `src/breakpoints_tests.rs` and `src/debugging_tests.rs`.
 They open the real window headless, through gpui-kit's test support, and drive it with clicks and keys: the first file holds the menus, the
 panels, Esc, Save, Save As, Open, Problems and Output; the second holds tabs, the session across a restart, changes
 on disk, the history and encodings; the third holds the SUBs list, rename, all uses, quick fixes, format and the
 parameter hint; the fourth holds the help while typing; the fifth holds the Run menu, console programs and the scratch program;
 the sixth holds the help and its examples; the seventh holds the settings, the look and expanding the selection; the eighth holds files handed over by Windows;
-the ninth holds About, the check of the installation and the new version.
+the ninth holds About, the check of the installation and the new version; the tenth holds the breakpoints; the eleventh
+holds the stops, the steps, the call stack and the values.
 They need no `qb64rust` and open no file dialog: the window is given a setup
-with no compiler, dialogs that answer at once and a stand-in for the language server (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
+with no compiler, dialogs that answer at once and stand-ins for the language server and the debugger (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
 bar and tab bar still work headless.
 
 The screenshot tests in `src/screenshot_tests.rs` draw the same window to an image, with no screen, and check
@@ -208,7 +227,7 @@ The pictures show the IDE's layout with text measured by another text system, so
 such as a button or a tab, can be a few pixels off from the real window. The first build of the tests
 compiles wgpu, about eight minutes on this machine.
 
-What those tests leave out, the language server, a real build and the system's file dialogs, is checked by
+What those tests leave out, the language server, the debugger, a real build and the system's file dialogs, is checked by
 hand through gpui-kit's driver: `cargo build --features driver`, then the debug build started with
 `GPUI_KIT_DRIVER=stdin` takes keys, text, pointer moves and screenshots from a script on its standard input.
 The driver cannot reach the system's file dialogs: they were filled in through Windows UI Automation and

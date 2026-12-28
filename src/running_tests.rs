@@ -15,7 +15,7 @@ use crate::lsp_client::StandIn;
 use crate::window_tests::Fixture;
 
 /// A console program of the system.
-fn shell() -> PathBuf {
+pub fn shell() -> PathBuf {
     if cfg!(windows) {
         PathBuf::from(std::env::var_os("ComSpec").expect("ComSpec is set"))
     } else {
@@ -37,12 +37,12 @@ fn run_shell(fixture: &Fixture, cx: &mut TestAppContext) {
 }
 
 /// The text of the Output tab.
-fn output(fixture: &Fixture, cx: &mut TestAppContext) -> String {
+pub fn output(fixture: &Fixture, cx: &mut TestAppContext) -> String {
     cx.update(|cx| fixture.ide.read(cx).output_text(cx))
 }
 
 /// Lets time pass until `done` holds. The program is a real one, so real time passes too.
-fn wait(fixture: &Fixture, cx: &mut TestAppContext, done: impl Fn(&Fixture, &mut TestAppContext) -> bool) {
+pub fn wait(fixture: &Fixture, cx: &mut TestAppContext, done: impl Fn(&Fixture, &mut TestAppContext) -> bool) {
     let started = Instant::now();
     while !done(fixture, cx) {
         assert!(
@@ -58,18 +58,18 @@ fn wait(fixture: &Fixture, cx: &mut TestAppContext, done: impl Fn(&Fixture, &mut
 }
 
 /// Types a line where the keys go, and presses Enter.
-fn type_line(fixture: &Fixture, cx: &mut TestAppContext, line: &str) {
+pub fn type_line(fixture: &Fixture, cx: &mut TestAppContext, line: &str) {
     fixture.with(cx, |window, cx| window.input(line, cx));
     fixture.press(cx, "enter");
 }
 
 /// Whether the element with this id is drawn.
-fn shown(fixture: &Fixture, cx: &mut TestAppContext, id: &'static str) -> bool {
+pub fn shown(fixture: &Fixture, cx: &mut TestAppContext, id: &'static str) -> bool {
     fixture.with(cx, |window, _| window.try_find(id).is_some())
 }
 
 /// Gives the keys to the box under the Output tab. Only on Windows does it have them from the start.
-fn click_box(fixture: &Fixture, cx: &mut TestAppContext) {
+pub fn click_box(fixture: &Fixture, cx: &mut TestAppContext) {
     if !cfg!(windows) {
         fixture.choose(cx, "View", "Output");
     }
@@ -78,7 +78,7 @@ fn click_box(fixture: &Fixture, cx: &mut TestAppContext) {
 }
 
 /// A compiler that prints what it was given and succeeds, writing nothing.
-fn echoing_compiler(fixture: &Fixture, cx: &mut TestAppContext) {
+pub fn echoing_compiler(fixture: &Fixture, cx: &mut TestAppContext) {
     let path = if cfg!(windows) {
         fixture.write("fake.cmd", "@echo off\r\necho got %*\r\n")
     } else {
@@ -143,6 +143,26 @@ fn stop_ends_the_program(cx: &mut TestAppContext) {
     assert!(status.ends_with("was stopped"), "status: {status}");
     assert!(!shown(&fixture, cx, "stop"));
     assert!(!shown(&fixture, cx, "program-input"));
+}
+
+/// A menu that closes gives the keys back to what had them, here the program's box, which is gone by then.
+#[gpui_kit::test]
+fn the_keys_are_back_in_the_code_after_stop_with_a_menu_open(cx: &mut TestAppContext) {
+    let fixture = Fixture::open(cx);
+    for by_menu in [true, false] {
+        run_shell(&fixture, cx);
+        click_box(&fixture, cx);
+        if by_menu {
+            fixture.choose(cx, "Run", "Stop");
+        } else {
+            fixture.open_menu(cx, "Run");
+            fixture.press(cx, "shift-f5");
+        }
+        assert!(!shown(&fixture, cx, "program-input"));
+        let code = fixture.code(cx);
+        fixture.with(cx, |window, cx| window.input("X", cx));
+        assert_ne!(fixture.code(cx), code, "by the menu: {by_menu}");
+    }
 }
 
 /// The Output tab shows one console, so a program that starts ends the one before it.
@@ -274,8 +294,8 @@ fn build_only_starts_nothing(cx: &mut TestAppContext) {
     fixture.choose(cx, "Run", "Build Only");
     let name = if cfg!(windows) { "game.exe" } else { "game" };
     assert_eq!(fixture.label(cx, "status"), format!("Built {name}"));
-    // The fake compiler wrote no program, so F5 shows that it tried to start one.
-    fixture.press(cx, "f5");
+    // The fake compiler wrote no program, so Ctrl+F5 shows that it tried to start one.
+    fixture.press(cx, "ctrl-f5");
     let status = fixture.label(cx, "status");
     assert!(status.starts_with("The program did not start"), "status: {status}");
 }
@@ -375,7 +395,7 @@ fn the_server_says_what_a_programs_strings_hold(cx: &mut TestAppContext) {
     echoing_compiler(&fixture, cx);
     let mut build = |answer: serde_json::Value| {
         server.answer("qb64rust/declaredEncoding", answer);
-        fixture.press(cx, "f5");
+        fixture.press(cx, "ctrl-f5");
         // The compiler is a real process.
         let started = Instant::now();
         while output(&fixture, cx).is_empty() || fixture.label(cx, "status").contains("Building") {

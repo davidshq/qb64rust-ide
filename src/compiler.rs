@@ -244,9 +244,12 @@ pub struct Built {
 }
 
 /// The command that builds `source` with `compiler`, given `toolchain` as `QB64RUST_TOOLCHAIN_ROOT` when there is
-/// one.
-pub fn build_command(compiler: &Path, toolchain: Option<&Path>, source: &Path) -> Command {
+/// one. With `debug` the debugger can show the program in BASIC's terms.
+pub fn build_command(compiler: &Path, toolchain: Option<&Path>, source: &Path, debug: bool) -> Command {
     let mut command = Command::new(compiler);
+    if debug {
+        command.arg("--debug");
+    }
     command.arg(source).arg("-o").arg(executable_for(source));
     if let Some(folder) = source.parent() {
         command.current_dir(folder);
@@ -288,9 +291,10 @@ pub fn check(compiler: &Path, source: &Path, folder: &Path) -> Built {
 }
 
 /// Builds `source` with `compiler`, and `toolchain` if given, and waits for it. This blocks, so it runs off the
-/// window's thread.
-pub fn build(compiler: &Path, toolchain: Option<&Path>, source: &Path) -> Built {
-    run_compiler(build_command(compiler, toolchain, source), executable_for(source))
+/// window's thread. `debug` is as for [`build_command`].
+pub fn build(compiler: &Path, toolchain: Option<&Path>, source: &Path, debug: bool) -> Built {
+    let command = build_command(compiler, toolchain, source, debug);
+    run_compiler(command, executable_for(source))
 }
 
 /// What a compiler that did not start gives.
@@ -364,7 +368,7 @@ mod tests {
     /// A compiler that does not start gives one error, and its reason is the build's output too.
     #[test]
     fn a_compiler_that_does_not_start_gives_its_reason_as_the_output() {
-        let built = build(Path::new("no-such-qb64rust-here"), None, Path::new("a.bas"));
+        let built = build(Path::new("no-such-qb64rust-here"), None, Path::new("a.bas"), false);
         assert!(built.executable.is_none());
         assert_eq!(built.messages.len(), 1);
         assert!(
@@ -494,13 +498,14 @@ mod tests {
     fn the_build_command_sets_the_toolchain_variable_only_when_given() {
         let source = Path::new("games/a.bas");
         let toolchain = Path::new("C:/ide/toolchain");
-        let with = build_command(Path::new("qb64rust"), Some(toolchain), source);
+        let with = build_command(Path::new("qb64rust"), Some(toolchain), source, false);
         let set: Vec<_> = with.get_envs().filter(|(k, _)| *k == TOOLCHAIN_VARIABLE).collect();
         assert_eq!(
             set,
             [(std::ffi::OsStr::new(TOOLCHAIN_VARIABLE), Some(toolchain.as_os_str()))]
         );
-        let without = build_command(Path::new("qb64rust"), None, source);
+        let without = build_command(Path::new("qb64rust"), None, source, true);
+        assert_eq!(without.get_args().next(), Some("--debug".as_ref()));
         assert_eq!(without.get_envs().filter(|(k, _)| *k == TOOLCHAIN_VARIABLE).count(), 0);
     }
 }

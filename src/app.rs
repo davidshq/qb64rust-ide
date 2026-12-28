@@ -1,8 +1,9 @@
 //! The window's state and its commands: the server, the panels and the places the user goes to. The open files are in
 //! `tabs.rs`, reading and writing them in `saving.rs`, building and running in `running.rs`, the tools that rest on the
-//! language server in `tools.rs`, help while typing in `typing.rs`, the Help tab in `help.rs`, and how the rest is drawn
-//! in `layout.rs`.
+//! language server in `tools.rs`, help while typing in `typing.rs`, the Help tab in `help.rs`, the debugger in
+//! `debugging.rs` and `debug_panels.rs`, and how the rest is drawn in `layout.rs`.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -16,13 +17,15 @@ use gpui_kit::*;
 use serde_json::Value;
 
 use crate::book::Book;
+use crate::breakpoints::Breakpoints;
 use crate::compiler::{self, Message};
 use crate::files::{Encoding, same_path};
 use crate::history::History;
 use crate::lsp_client::{LspClient, path_of};
-use crate::menus::{CloseGoToLine, Exit, GoBack, GoForward, GoToLine, MenuState, ShowOutput, ShowProblems};
+use crate::menus::{CloseGoToLine, Debugging, Exit, GoBack, GoForward, GoToLine, MenuState, ShowOutput, ShowProblems};
 use crate::places::{Place, Places};
 use crate::program::ConsoleText;
+use crate::providers::StoppedAt;
 use crate::run_options::RunOptions;
 use crate::session::{Closed, Recent, Restored, Session, WindowPlace};
 use crate::settings::Settings;
@@ -30,6 +33,10 @@ use crate::setup::Setup;
 use crate::snippets::{Session as Filling, Snippets};
 
 // Child modules, so that they reach the window's state without making it public.
+#[path = "debug_panels.rs"]
+mod debug_panels;
+#[path = "debugging.rs"]
+mod debugging;
 #[path = "help.rs"]
 mod help;
 #[path = "installation.rs"]
@@ -51,6 +58,10 @@ mod tools;
 #[path = "typing.rs"]
 mod typing;
 
+use debug_panels::ValuePanel;
+use debugging::Doing;
+#[cfg(test)]
+pub use debugging::First;
 use help::Help;
 use running::{ArgumentsQuestion, Goal, Running};
 use saving::Versions;
@@ -72,6 +83,10 @@ pub enum Status {
     Building,
     /// The program was built and started.
     Running(String),
+    /// It was started without the debugger, though that was wanted, and why.
+    Undebugged(String, String),
+    /// The debugger stopped it, as the line to show.
+    Stopped(String),
     /// The program ended, as the line to show.
     Ended(String),
     /// The first error, as the line to show.
@@ -85,12 +100,37 @@ pub enum Status {
 /// The three panels around the code, each with one job (study 01 §5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
-    /// Moving around the program: the SUBs list.
+    /// Moving around the program: SUBs, Breakpoints and Call Stack.
     Left,
-    /// What is read beside the code: Help and History.
+    /// What is read beside the code: Help, History, Variables and Watch.
     Right,
     /// Lists and the program's output: Problems, Output and Find Results.
     Bottom,
+}
+
+/// The tabs of the left panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeftTab {
+    /// The SUBs and FUNCTIONs of the program.
+    Subs,
+    /// The breakpoints of all files.
+    Breakpoints,
+    /// The SUBs and FUNCTIONs that a stopped program is in.
+    CallStack,
+}
+
+impl LeftTab {
+    /// The tabs in the order they are drawn.
+    pub const ALL: [LeftTab; 3] = [LeftTab::Subs, LeftTab::Breakpoints, LeftTab::CallStack];
+
+    /// The tab's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            LeftTab::Subs => "SUBs",
+            LeftTab::Breakpoints => "Breakpoints",
+            LeftTab::CallStack => "Call Stack",
+        }
+    }
 }
 
 /// The tabs of the right panel.
@@ -100,19 +140,36 @@ pub enum RightTab {
     Help,
     /// The versions of the file in front.
     History,
+    /// What the variables of a stopped program hold.
+    Variables,
+    /// What the names hold that the user chose.
+    Watch,
     /// The IDE's own settings.
     Settings,
 }
 
 impl RightTab {
     /// The tabs in the order they are drawn.
-    pub const ALL: [RightTab; 3] = [RightTab::Help, RightTab::History, RightTab::Settings];
+    pub const ALL: [RightTab; 5] = [
+        RightTab::Help,
+        RightTab::History,
+        RightTab::Variables,
+        RightTab::Watch,
+        RightTab::Settings,
+    ];
+
+    /// Whether it is shown only while a program runs with the debugger.
+    pub fn is_debuggers(self) -> bool {
+        matches!(self, RightTab::Variables | RightTab::Watch)
+    }
 
     /// The tab's name.
     pub fn name(self) -> &'static str {
         match self {
             RightTab::Help => "Help",
             RightTab::History => "History",
+            RightTab::Variables => "Variables",
+            RightTab::Watch => "Watch",
             RightTab::Settings => "Settings",
         }
     }
@@ -167,6 +224,7 @@ pub struct Ide {
     sized: [bool; 3],
     /// The size the user gave each of them, kept for the next start.
     panel_sizes: [Option<f32>; 3],
+    left_tab: LeftTab,
     right_tab: RightTab,
     bottom_tab: BottomTab,
     /// Where the keys go while a panel has them, so that Esc can close it.
@@ -261,6 +319,20 @@ pub struct Ide {
     next_program: u64,
     /// The command line and the like of each program.
     run_options: RunOptions,
+    breakpoints: Breakpoints,
+    /// The texts of the closed files that the Breakpoints tab shows lines of, as read when it was opened.
+    closed_texts: HashMap<PathBuf, String>,
+    /// The texts of the open files when the program was last built for the debugger.
+    built_texts: Vec<(PathBuf, SharedString)>,
+    /// The line of Run to the Cursor, for the program that is built.
+    run_to: Option<(PathBuf, u32)>,
+    /// What Variables and Watch show.
+    value_panel: ValuePanel,
+    /// Where the program is stopped, for the value under the mouse.
+    stopped: Rc<StoppedAt>,
+    /// Whether the left and the right panel were open, and on which tab, before the first stop of the program that runs
+    /// with the debugger. From then on its tabs are shown.
+    before_stop: Option<((bool, LeftTab), (bool, RightTab))>,
     arguments: Option<ArgumentsQuestion>,
     /// The program the last build was of, whose folder the messages' files are named from.
     built: Option<PathBuf>,
@@ -305,6 +377,7 @@ impl Ide {
             }
         });
         let run_options = RunOptions::new(&setup.data);
+        let breakpoints = Breakpoints::new(&setup.data);
         let help = Help::new(Book::of(setup.reference.as_deref()), window, cx);
         let mut ide = Self {
             menu_bar: AppMenuBar::new(cx),
@@ -315,6 +388,7 @@ impl Ide {
             bottom_open: false,
             sized: [false; 3],
             panel_sizes: restored.panels,
+            left_tab: LeftTab::Subs,
             right_tab: RightTab::Help,
             bottom_tab: BottomTab::Problems,
             left_focus: cx.focus_handle(),
@@ -370,6 +444,13 @@ impl Ide {
             programs: Vec::new(),
             next_program: 1,
             run_options,
+            breakpoints,
+            closed_texts: HashMap::new(),
+            built_texts: Vec::new(),
+            run_to: None,
+            value_panel: ValuePanel::new(window, cx),
+            stopped: Rc::default(),
+            before_stop: None,
             arguments: None,
             built: None,
             help,
@@ -410,6 +491,10 @@ impl Ide {
             cx.observe_window_bounds(window, |this, window, cx| {
                 this.note_window(window);
                 this.keep_soon(cx);
+            }),
+            // What had the keys is not shown any more, such as the box of a program that ended while a menu was open.
+            cx.on_focus_lost(window, |this, window, cx| {
+                this.give_keys(this.tab().editor.focus_handle(cx), window, cx);
             }),
         ];
         let this = cx.weak_entity();
@@ -482,6 +567,9 @@ impl Ide {
 
     /// What the status line says about the file in front when nothing else is to be said: its first error, or "OK".
     fn live_status(&self) -> Status {
+        if let Some(session) = self.session().filter(|session| session.shows_stop()) {
+            return Status::Stopped(session.says.clone());
+        }
         match &self.tab().errors {
             Some(errors) => errors.first().cloned().map_or(Status::Ok, Status::Error),
             None if self.client.is_none() && self.setup.compiler.is_none() => no_compiler(),
@@ -743,6 +831,17 @@ impl Ide {
             can_reopen: !self.closed.is_empty(),
             can_read_again: self.can_read_again(),
             encoding: self.tab().format.encoding,
+            breakpoints: self.breakpoints.files().next().is_some(),
+            debugging: match self.doing() {
+                None => Debugging::No,
+                Some(_) if self.shows_stop() => Debugging::Stopped {
+                    can_step_out: self.can_step_out(),
+                },
+                Some(Doing::Running) => Debugging::Runs,
+                Some(_) => Debugging::Starts,
+            },
+            stops_at_errors: !self.options_to_run().ignore_errors,
+            has_stopped: self.before_stop.is_some(),
         };
         if state != self.menus {
             crate::menus::set_menus(&state, cx);

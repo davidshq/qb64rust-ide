@@ -19,6 +19,11 @@ pub struct Options {
     pub arguments: String,
     /// Whether its console is a window of its own, and not the Output tab.
     pub own_window: bool,
+    /// Whether the debugger lets it run on where a runtime error happens.
+    pub ignore_errors: bool,
+    /// The names whose values are shown when it is stopped.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub watch: Vec<String>,
 }
 
 /// A program and its options.
@@ -98,7 +103,7 @@ mod tests {
     fn with(arguments: &str) -> Options {
         Options {
             arguments: arguments.into(),
-            own_window: false,
+            ..Options::default()
         }
     }
 

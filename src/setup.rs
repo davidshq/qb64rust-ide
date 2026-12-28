@@ -123,6 +123,9 @@ pub struct Setup {
     /// What answers in place of a language server in a test.
     #[cfg(test)]
     pub server: Option<std::sync::Arc<crate::lsp_client::LspClient>>,
+    /// What gives a debugger in place of the real one in a test, for each start of a program.
+    #[cfg(test)]
+    pub debugger: Option<Rc<dyn Fn() -> Arc<crate::dap_client::DapClient>>>,
 }
 
 impl Setup {
@@ -146,6 +149,8 @@ impl Setup {
             latest: Arc::new(crate::new_version::ask_github),
             #[cfg(test)]
             server: None,
+            #[cfg(test)]
+            debugger: None,
         }
     }
 
