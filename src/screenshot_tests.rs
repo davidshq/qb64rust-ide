@@ -26,7 +26,7 @@ use crate::assets::Assets;
 use crate::compiler::{Built, Message, Severity};
 use crate::dap_client::StandIn;
 use crate::debugging_tests::with_values;
-use crate::menus::{ShowBreakpoints, ShowFiles, ToggleBreakpoint};
+use crate::menus::{FindInFiles, ShowBreakpoints, ShowFiles, ToggleBreakpoint};
 use crate::session::Session;
 use crate::settings::{Colors, Settings};
 use crate::setup::Setup;
@@ -252,6 +252,54 @@ fn the_files_are_drawn_in_every_theme() {
             );
             let background = color_at(&image, row.right() - px(20.), row.center().y);
             let drawn = ink(&image, row, background);
+            assert!(drawn > 30, "{name}: {drawn} pixels of ink");
+        }
+    }
+}
+
+/// The boxes, the buttons and the lines of a search are drawn, in the colors of every theme.
+#[test]
+fn the_results_of_a_search_are_drawn_in_every_theme() {
+    let mut cx = context();
+    let scratch = Scratch::new();
+    let program = scratch.0.join("cws").join("cws.bas");
+    let army = scratch.0.join("cws").join("army.bm");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(&program, "Supply = 1: PRINT Supply\n").unwrap();
+    std::fs::write(army, "' supply\nCALL MoveArmy\n").unwrap();
+    let (window, ide) = open_with(&mut cx, &scratch, |setup| setup.files.push(program));
+    bounds(&mut cx, window, "status");
+    for step in 0..3 {
+        cx.update_window(window, |_, window, cx| match step {
+            0 => window.dispatch_action(Box::new(FindInFiles), cx),
+            1 => window.input("supply", cx),
+            _ => window.press("enter", cx),
+        })
+        .unwrap();
+        cx.run_until_parked();
+        bounds(&mut cx, window, "status");
+    }
+    // The keys go to the code, so that no cursor blinks in the box.
+    cx.update_window(window, |_, window, cx| {
+        ide.update(cx, |ide, cx| {
+            gpui_kit::Focusable::focus_handle(ide.editor(), cx).focus(window, cx)
+        })
+    })
+    .unwrap();
+    for (colors, name) in THEMES {
+        set_colors(&mut cx, window, colors);
+        let panel = bounds(&mut cx, window, "bottom-panel");
+        let ids = ["match-case", "whole-word", "find-place", "replace-found", "find-title"];
+        let mut parts: Vec<_> = ids.iter().map(|id| bounds(&mut cx, window, *id)).collect();
+        parts.extend([0usize, 1].map(|ix| bounds(&mut cx, window, ("use", ix))));
+        let image = picture(&mut cx, window, &format!("find-{name}"));
+        for part in parts {
+            assert!(
+                part.left() >= panel.left() && part.right() <= panel.right() && part.bottom() <= panel.bottom(),
+                "{name}: {part:?}"
+            );
+            let background = color_at(&image, part.left() + px(1.), part.center().y);
+            let drawn = ink(&image, part, background);
             assert!(drawn > 30, "{name}: {drawn} pixels of ink");
         }
     }

@@ -56,7 +56,7 @@ pub struct Applied {
 /// Applies `edits`, which all name places in `text`, with the cursor at the byte `cursor`. `None` when two of them
 /// overlap, which no server may send.
 pub fn apply(text: &str, edits: &[TextEdit], cursor: usize) -> Option<Applied> {
-    let mut edits: Vec<(Range<usize>, String)> = edits
+    let edits = edits
         .iter()
         .map(|edit| {
             let range = offset_of(text, edit.range.start)..offset_of(text, edit.range.end);
@@ -64,6 +64,11 @@ pub fn apply(text: &str, edits: &[TextEdit], cursor: usize) -> Option<Applied> {
             (range, edit.new_text.replace("\r\n", "\n"))
         })
         .collect();
+    apply_bytes(text, edits, cursor)
+}
+
+/// [`apply`] for edits that name bytes of `text`.
+pub fn apply_bytes(text: &str, mut edits: Vec<(Range<usize>, String)>, cursor: usize) -> Option<Applied> {
     // Stable, so that two insertions at one place keep their order.
     edits.sort_by_key(|(range, _)| (range.start, range.end));
     let mut new = String::with_capacity(text.len());
@@ -172,6 +177,17 @@ mod tests {
         assert_eq!(offset_of(text, Position::new(0, 9)), 1, "past the end of a line");
         assert_eq!(offset_of(text, Position::new(9, 0)), text.len(), "past the last line");
         assert_eq!(position_of(text, text.len()), Position::new(2, 0));
+    }
+
+    #[test]
+    fn edits_by_bytes_are_all_made() {
+        let new = |range| (range, "é".to_string());
+        let applied = apply_bytes("é = 1: é", vec![new(0..2), new(8..10)], 10).unwrap();
+        assert_eq!((applied.text.as_str(), applied.cursor), ("é = 1: é", 10));
+        assert!(
+            apply_bytes("abc", vec![new(0..2), new(1..3)], 0).is_none(),
+            "they overlap"
+        );
     }
 
     #[test]

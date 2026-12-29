@@ -48,7 +48,9 @@ the moments above cover what the user does.
 
 **D5. The search is a function without a window**, `src\search.rs`: a folder, the open texts, the text to find and the two
 choices go in; matches come out. It runs on a background thread, checks a stop flag for each file, and reports its count.
-Columns are kept in UTF-16 units, as the language server's are, so that the existing code goes to a result.
+Columns are kept in UTF-16 units, as the language server's are, so that the existing code goes to a result. The crate
+`regex` finds the text, which is escaped: it knows the letters' cases beyond ASCII, and gives places in the text as it
+is, where a text put in lower case first can have other lengths.
 
 **D6. `.gitignore` counts, and nothing has to be set.** Without it, a search in Civil War Strategy would list the copies
 of its test runs beside the program: 322 BASIC files instead of 63. VS Code does the same by default, also in a folder
@@ -68,11 +70,12 @@ in the first 8,000 bytes marks a file that is not text, for the search and for o
 and Replace needs a list that stands still.
 
 **D9. Find Results stays one tab with one list.** The search box is always at its top. A search and Find All Uses replace
-each other's list. `Uses` becomes a list with a kind, and only the kind "search" offers Replace: for a name, Rename is
-the right tool.
+each other's list, and the one asked for last counts, however late the other's answer comes. `Uses` becomes a list that
+may have a search behind it, and only then offers Replace: for a name, Rename is the right tool.
 
-**D10. Replace goes the way of Rename.** It opens the files, searches each again in the text now in its tab, and
-compares with what was listed. Only when all agree does it hand the edits to `make_changes`. So a file changed on disk,
+**D10. Replace goes the way of Rename.** It reads the files that are not open, searches each file again in the text of its
+tab or the one it will open with, and compares with what was listed. Only when all agree does it open the closed ones and
+make the changes, so a refusal leaves no new tabs behind. So a file changed on disk,
 or one that opens in another encoding than it was searched in, stops the replacement and is not damaged by it. The
 button names its count, and that is the question before the act; there is no further one. The limit of 50 files keeps
 one click from opening hundreds of tabs. Afterwards the list is emptied; the changed tabs show the result. The part of
@@ -93,6 +96,11 @@ not measured.
 **D13. The keys are VS Code's**: Ctrl+Shift+F and Ctrl+Shift+E
 (<https://code.visualstudio.com/docs/reference/default-keybindings>), by the user's ruling of 2026-12-21 that the default
 keys are today's common ones. Neither is taken on Windows. On macOS they are Cmd+Shift+F and Cmd+Shift+E.
+
+**D14. A program never saved is only in its tab.** It is searched under the name of its tab. Its file in the temporary
+folder is the IDE's own: once the tab is closed, a click on its line and Replace say so and do not open that file. The
+empty program that the IDE starts with is not searched when there is a folder, since it gives way to the first file
+opened and nobody wrote it.
 
 ## Risks / Trade-offs
 

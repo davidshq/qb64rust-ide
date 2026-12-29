@@ -150,6 +150,13 @@ impl Tab {
     }
 }
 
+/// The text and the format that a file opens with, and how its encoding is declared.
+pub fn read_as(path: &Path, file: &OnDisk, declared: Option<Declared>) -> (Option<Declared>, String, Format) {
+    let declared = declared.filter(|d| d.declared).or(assumed(path)).or(declared);
+    let (text, format) = decode(&file.bytes, choose_encoding(&file.bytes, declared));
+    (declared, text, format)
+}
+
 impl Ide {
     /// The tab in front.
     pub(super) fn tab(&self) -> &Tab {
@@ -400,8 +407,7 @@ impl Ide {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Tab {
-        let declared = declared.filter(|d| d.declared).or(assumed(&path)).or(declared);
-        let (text, format) = decode(&file.bytes, choose_encoding(&file.bytes, declared));
+        let (declared, text, format) = read_as(&path, file, declared);
         let tab = self.make_tab(path, true, &text, format, window, cx);
         Tab {
             declared,
@@ -610,6 +616,10 @@ impl Ide {
 
     /// Ends a jump: the tab comes to the front, the cursor goes to its place, and both places are remembered.
     pub(super) fn arrive(&mut self, ix: usize, jump: Jump, window: &mut Window, cx: &mut Context<Self>) {
+        if jump.at.is_some() {
+            // The scroll position of the last session counts more than the place to go to.
+            self.tabs[ix].scroll = None;
+        }
         self.bring_to_front(ix, window, cx);
         if let Some((line, mut column)) = jump.at {
             if jump.utf_16 {

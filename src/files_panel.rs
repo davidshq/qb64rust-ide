@@ -440,7 +440,12 @@ impl Ide {
                 .and_then(|ide| ide.read(cx).files.entries.get(&entry.item().id).cloned());
             let Some(found) = found else { return menu };
             let menu = if found.folder {
-                menu
+                let (ide, path) = (ide.clone(), found.path.clone());
+                menu.item(
+                    PopupMenuItem::new("Find in This Folder").on_click(move |_, window, cx| {
+                        let _ = ide.update(cx, |ide, cx| ide.find_in_folder(path.clone(), window, cx));
+                    }),
+                )
             } else {
                 let (ide, path) = (ide.clone(), found.path.clone());
                 menu.item(PopupMenuItem::new("Open").on_click(move |_, window, cx| {

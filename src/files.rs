@@ -16,7 +16,7 @@ const CP437_HIGH: &str = "\
 const MARK: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
 /// How much of a file is looked at for a zero byte, which no text holds.
-const LOOKED_AT: usize = 8000;
+pub const LOOKED_AT: usize = 8000;
 
 /// The largest file that opens, in megabytes. Reading one holds the window up.
 const LARGEST: u64 = 50;

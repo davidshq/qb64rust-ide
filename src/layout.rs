@@ -462,7 +462,7 @@ impl Ide {
         let body = match self.bottom_tab {
             BottomTab::Problems => self.render_problems(cx).into_any_element(),
             BottomTab::Output => self.render_output(cx),
-            BottomTab::FindResults => self.render_uses(cx),
+            BottomTab::FindResults => self.render_find(cx),
         };
         let label = SharedString::from(self.bottom_tab.name());
         self.render_panel(Panel::Bottom, label, tabs, body, cx)
@@ -553,46 +553,6 @@ impl Ide {
             .size_full()
             .child(div().p_1().child(Input::new(&self.sub_filter).small()))
             .child(div().flex_1().min_h_0().child(list))
-            .into_any_element()
-    }
-
-    /// The uses of a name, each a button that goes to it.
-    fn render_uses(&self, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let Some(uses) = &self.uses else {
-            return Label::new("Shift+F12 lists the uses of the name under the cursor.")
-                .p_2()
-                .text_color(muted)
-                .into_any_element();
-        };
-        let rows = uses.rows.clone();
-        let list = uniform_list(
-            "uses",
-            rows.len(),
-            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
-                range
-                    .filter_map(|ix| Some((ix, rows.get(ix)?)))
-                    .map(|(ix, found)| {
-                        let place = (found.path.clone(), (found.line, found.column));
-                        h_flex().child(
-                            Button::new(("use", ix))
-                                .ghost()
-                                .small()
-                                .label(found.label.clone())
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.go_to_found(place.0.clone(), place.1, window, cx);
-                                })),
-                        )
-                    })
-                    .collect()
-            }),
-        );
-        v_flex()
-            .size_full()
-            .px_2()
-            .py_1()
-            .child(Label::new(uses.title.clone()).text_color(muted))
-            .child(div().flex_1().min_h_0().child(list.size_full()))
             .into_any_element()
     }
 
@@ -953,6 +913,7 @@ impl Render for Ide {
             .on_action(cx.listener(Self::remove_breakpoints))
             .on_action(cx.listener(Self::start_rename))
             .on_action(cx.listener(Self::find_uses))
+            .on_action(cx.listener(Self::find_in_files))
             .on_action(cx.listener(Self::format_file))
             .on_action(cx.listener(Self::parameter_hint))
             .on_action(cx.listener(Self::toggle_comment))

@@ -9,9 +9,10 @@ build's problems.
 
 ### Requirement: Run builds and starts the program
 
-F5, Ctrl+F5, the Run button and Run in the Run menu SHALL save the program, build it with `qb64rust` into an
-executable beside its file, and start that executable in the program's folder. While the build runs, the status
-line SHALL say so and Run SHALL not start a second build.
+F5, the Run button and Run in the Run menu SHALL save the program, build it with `qb64rust` into an executable beside its
+file, and start that executable in the program's folder with the debugger. Ctrl+F5 and Run Without the Debugger in the
+Run menu SHALL do the same without it. While the build runs, the status line SHALL say so and Run SHALL not start a
+second build. While the program is stopped by the debugger, F5 SHALL continue it and build nothing.
 
 #### Scenario: A program that builds
 - **WHEN** the program is `PRINT "Hello, world!"` and the user presses F5
@@ -22,8 +23,12 @@ line SHALL say so and Run SHALL not start a second build.
 - **THEN** no second build starts
 
 #### Scenario: Ctrl+F5
-- **WHEN** the program is `PRINT "Hello, world!"` and the user presses Ctrl+F5
-- **THEN** it is built and started as with F5
+- **WHEN** the program has a breakpoint on its first line and the user presses Ctrl+F5
+- **THEN** it is built and started, and does not stop there
+
+#### Scenario: F5 at a stop
+- **WHEN** the program is stopped at a breakpoint and the user presses F5
+- **THEN** nothing is built, and the program goes on
 
 ### Requirement: A failed build lists its problems
 
@@ -117,8 +122,9 @@ include it, Run SHALL build nothing and the status line SHALL say why.
 
 ### Requirement: Run saves the program's changed files
 
-Before a build the IDE SHALL save each open file of the program that has unsaved changes, and SHALL leave other open
-files as they are. When one cannot be saved, nothing SHALL be built.
+Before a build the IDE SHALL save each open file of the program that has unsaved changes. It SHALL also save each open
+plain text file that the user changed in the program's folder or below it, since a program can include a file of any name.
+It SHALL leave other open files as they are. When one cannot be saved, nothing SHALL be built.
 
 #### Scenario: Changes in two files
 - **WHEN** `game.bas` and `turn.bm`, which it includes, have unsaved changes and the user presses F5
@@ -127,6 +133,14 @@ files as they are. When one cannot be saved, nothing SHALL be built.
 #### Scenario: Another program's file
 - **WHEN** `other.bas`, a program of its own, has unsaved changes too
 - **THEN** `other.bas` is not saved
+
+#### Scenario: Plain text that is included
+- **WHEN** `game.bas` includes `lib.txt` beside it, `lib.txt` has unsaved changes, and the user presses F5 in `game.bas`
+- **THEN** `lib.txt` is saved, and the program that runs has its changes
+
+#### Scenario: A file that the program writes
+- **WHEN** `out.txt` is open and unchanged, `game.bas` beside it wrote binary data to it, and the user presses F5 again
+- **THEN** `game.bas` is built and runs, and `out.txt` is not written
 
 ### Requirement: A program can be built without being started
 

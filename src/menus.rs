@@ -60,6 +60,7 @@ actions!(
         Rename,
         CloseRename,
         FindUses,
+        FindInFiles,
         FormatFile,
         ParameterHint,
         ToggleComment,
@@ -225,6 +226,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new(if mac { "cmd-shift-o" } else { "ctrl-shift-o" }, ShowSubs, None),
         KeyBinding::new(if mac { "cmd-shift-e" } else { "ctrl-shift-e" }, ShowFiles, None),
         KeyBinding::new("enter", OpenRow, Some(FILES_CONTEXT)),
+        KeyBinding::new(if mac { "cmd-shift-f" } else { "ctrl-shift-f" }, FindInFiles, None),
         KeyBinding::new("f2", Rename, None),
         KeyBinding::new("escape", CloseRename, Some(RENAME_CONTEXT)),
         KeyBinding::new("shift-f12", FindUses, None),
@@ -244,6 +246,10 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-alt-right", ExpandSelection, None),
         KeyBinding::new("shift-alt-left", ShrinkSelection, None),
     ]);
+    // On macOS the editor's own Replace has that key too. The later one counts.
+    if mac {
+        cx.bind_keys([KeyBinding::new("cmd-shift-f", FindInFiles, Some("Input"))]);
+    }
     // Bound after the editor's own Tab, and for the editor inside the context, so that these come first.
     let filling = format!("{SNIPPET_CONTEXT} > Input");
     cx.bind_keys([
@@ -332,6 +338,7 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
             vec![
                 MenuItem::action("Find…", input::Search),
                 MenuItem::action("Replace…", input::Replace),
+                MenuItem::action("Find in Files…", FindInFiles),
                 MenuItem::action("Find All Uses", FindUses),
                 MenuItem::separator(),
                 MenuItem::action("Go to Line…", GoToLine),

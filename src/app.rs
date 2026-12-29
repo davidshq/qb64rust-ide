@@ -1,7 +1,8 @@
 //! The window's state and its commands: the server, the panels and the places the user goes to. The open files are in
 //! `tabs.rs`, reading and writing them in `saving.rs`, building and running in `running.rs`, the tools that rest on the
-//! language server in `tools.rs`, help while typing in `typing.rs`, the Files tab in `files_panel.rs`, the Help tab in
-//! `help.rs`, the debugger in `debugging.rs` and `debug_panels.rs`, and how the rest is drawn in `layout.rs`.
+//! language server in `tools.rs`, help while typing in `typing.rs`, the Files tab in `files_panel.rs`, the Find
+//! Results tab in `find_files.rs`, the Help tab in `help.rs`, the debugger in `debugging.rs` and `debug_panels.rs`, and
+//! how the rest is drawn in `layout.rs`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -39,6 +40,8 @@ mod debug_panels;
 mod debugging;
 #[path = "files_panel.rs"]
 mod files_panel;
+#[path = "find_files.rs"]
+mod find_files;
 #[path = "help.rs"]
 mod help;
 #[path = "installation.rs"]
@@ -65,12 +68,13 @@ use debugging::Doing;
 #[cfg(test)]
 pub use debugging::First;
 use files_panel::FilesPanel;
+use find_files::FindFiles;
 use help::Help;
 use running::{ArgumentsQuestion, Goal, Running};
 use saving::Versions;
 use settings_form::SettingsForm;
 use tabs::{Jump, Tab};
-use tools::{Hint, RenameQuestion, Sub, Uses};
+use tools::{Hint, RenameQuestion, Sub};
 
 /// The program a new window starts with.
 const FIRST_PROGRAM: &str = "PRINT \"Hello, world!\"\n";
@@ -196,7 +200,7 @@ pub enum BottomTab {
     Problems,
     /// Everything the last build printed.
     Output,
-    /// The uses of a name.
+    /// The lines with a text, or the uses of a name.
     FindResults,
 }
 
@@ -264,8 +268,7 @@ pub struct Ide {
     /// What the names of the SUBs list are to contain.
     sub_filter: Entity<InputState>,
     asking_subs: Option<Task<()>>,
-    /// The uses last looked for.
-    uses: Option<Uses>,
+    find: FindFiles,
     /// The form of the call at the cursor, while it is shown.
     hint: Option<Hint>,
     asking_hint: Option<Task<()>>,
@@ -423,7 +426,7 @@ impl Ide {
             subs: Vec::new(),
             sub_filter,
             asking_subs: None,
-            uses: None,
+            find: FindFiles::new(window, cx),
             hint: None,
             asking_hint: None,
             closing: 0,

@@ -46,6 +46,15 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 - **Expand Selection** (Shift+Alt+Right) selects the word, the expression, the statement and the block around the
   cursor, one step at each press. **Shrink Selection** (Shift+Alt+Left) takes a step back. They need `qb64rust`
   0.11.0 or later.
+- **The Files panel** (Ctrl+Shift+E) shows the folder of the program in front as a tree, and a click opens a file. File,
+  Open Folder shows another folder until Close Folder. A right-click on a row shows it in the Explorer.
+- **Find in Files** (Ctrl+Shift+F) looks for a text in that folder and in the open files, with their unsaved changes.
+  Match Case and Whole Word narrow it. A click on a line of the Find Results tab goes there. A right-click on a folder in
+  the Files panel searches that folder alone. Left out are hidden files, files that are not text or are over 4 MB, and what
+  a `.gitignore` names.
+- **Replace** in the same tab changes every match in the list, or none when a file is not as it was searched. The changed
+  files stay open and unsaved, and one Undo in each takes it back.
+- **Files that are not BASIC**, such as `qb64rust.toml` or a `README.md`, open as plain text.
 - **Moving around**, in the Search menu: Find, Replace, Find All Uses (Shift+F12), Go to Line (Ctrl+G), and Go Back
   and Go Forward (Alt+Left and Alt+Right) through the places jumped from. View, SUBs (Ctrl+Shift+O) lists every SUB
   and FUNCTION of the open programs, with a box to find one by typing.
@@ -90,7 +99,7 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   it in my program.
 - **Colors and text size**: as Windows, light, dark or classic blue. Ctrl+= and Ctrl+- make the text larger and
   smaller. Both are in **Settings** (File menu, Ctrl+,), with everything else that can be set.
-- **Panels**: SUBs and Breakpoints on the left, Help, History and Settings on the right, Problems, Output and Find Results
+- **Panels**: Files, SUBs and Breakpoints on the left, Help, History and Settings on the right, Problems, Output and Find Results
   at the bottom. The debugger adds Call Stack, Variables and Watch from a program's first stop to its end. Each opens when
   it has something
   to show or is chosen in a menu, closes with its ✕ or with Esc, and keeps the size it was given, also after a
@@ -206,14 +215,16 @@ and search, the contrast of the colors, the settings file and the choice of comp
 
 The window has tests of its own in `src/window_tests.rs`, `src/files_tests.rs`, `src/tools_tests.rs`,
 `src/typing_tests.rs`, `src/running_tests.rs`, `src/help_tests.rs`, `src/settings_tests.rs`, `src/opening_tests.rs`,
-`src/installation_tests.rs`, `src/breakpoints_tests.rs` and `src/debugging_tests.rs`.
+`src/installation_tests.rs`, `src/breakpoints_tests.rs`, `src/debugging_tests.rs`, `src/plain_text_tests.rs`,
+`src/files_panel_tests.rs` and `src/find_files_tests.rs`.
 They open the real window headless, through gpui-kit's test support, and drive it with clicks and keys: the first file holds the menus, the
 panels, Esc, Save, Save As, Open, Problems and Output; the second holds tabs, the session across a restart, changes
 on disk, the history and encodings; the third holds the SUBs list, rename, all uses, quick fixes, format and the
 parameter hint; the fourth holds the help while typing; the fifth holds the Run menu, console programs and the scratch program;
 the sixth holds the help and its examples; the seventh holds the settings, the look and expanding the selection; the eighth holds files handed over by Windows;
 the ninth holds About, the check of the installation and the new version; the tenth holds the breakpoints; the eleventh
-holds the stops, the steps, the call stack and the values.
+holds the stops, the steps, the call stack and the values; the twelfth holds files that are not BASIC; the thirteenth
+holds the Files panel; the fourteenth holds Find in Files and Replace.
 They need no `qb64rust` and open no file dialog: the window is given a setup
 with no compiler, dialogs that answer at once and stand-ins for the language server and the debugger (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
 bar and tab bar still work headless.

@@ -1,10 +1,9 @@
-# Spec Delta
+# find-in-files Specification
 
 ## Purpose
-
 Finding a text in all files of the program's folder, and replacing it there, without losing sight of what is changed.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Find in Files searches the folder
 
@@ -25,6 +24,10 @@ search the open files. The tab SHALL name what it searches.
 #### Scenario: A program never saved
 - **WHEN** only an "Untitled" program is open and the user searches for a word in it
 - **THEN** its lines are listed
+
+#### Scenario: The empty program of the start
+- **WHEN** a folder is open, the "Untitled" program that the IDE started with is unchanged, and the user searches
+- **THEN** that program is not searched
 
 #### Scenario: Nothing is found
 - **WHEN** no file holds the text
@@ -102,7 +105,12 @@ go to the first match of the line, and Go Back SHALL return.
 
 #### Scenario: Going to a result
 - **WHEN** the user clicks the row of `commands\army.bm`, line 88
-- **THEN** `army.bm` is in front with the cursor at the match in line 88, and the results are still listed
+- **THEN** `army.bm` is in front with the cursor at the match in line 88, that line is in view, and the results are still
+  listed
+
+#### Scenario: A program closed without saving
+- **WHEN** a result is in a program never saved, whose tab was closed since, and the user clicks its row
+- **THEN** no file is opened, and the status line says that the program is not open any more
 
 #### Scenario: All uses after a search
 - **WHEN** results are listed and the user presses Shift+F12 on a name
@@ -135,6 +143,10 @@ empty, and the status line SHALL say how many matches in how many files were rep
 - **THEN** the three files are open with the changes, marked unsaved, and Ctrl+Z in one of them takes back that file's
   changes
 
+#### Scenario: Some matches are the new text already
+- **WHEN** `supply` and `Supply` in two closed files are listed, and the user replaces them with `Supply`
+- **THEN** only the file with `supply` is opened and changed, and the status line counts one match
+
 #### Scenario: Nothing typed in the second box
 - **WHEN** the second box is empty and the user clicks the button
 - **THEN** the matches are deleted, and Undo brings them back
@@ -142,12 +154,16 @@ empty, and the status line SHALL say how many matches in how many files were rep
 ### Requirement: Replace changes all of the results or nothing
 
 Replace SHALL change nothing, and the tab SHALL say why, when a file's matches are no longer those listed, or a file
-cannot be read. The button SHALL be off, with the reason beside it, when the list is not complete, when the search box
+cannot be read. It SHALL then open no file either. The button SHALL be off, with the reason beside it, when the list is not complete, when the search box
 or a choice was changed since the search, or when the matches are in more than 50 files.
 
 #### Scenario: A file was changed meanwhile
 - **WHEN** results are listed, the user deletes one of the lines in its tab, and clicks Replace
 - **THEN** no file is changed, and the tab says that the file was changed and to search again
+
+#### Scenario: A file was deleted meanwhile
+- **WHEN** a closed file of the results is deleted on disk, and the user clicks Replace
+- **THEN** no file is changed or opened, and the tab names the file that was not found
 
 #### Scenario: The list was cut off
 - **WHEN** a search ended at 2,000 lines

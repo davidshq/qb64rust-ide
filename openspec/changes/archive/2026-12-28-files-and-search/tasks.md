@@ -40,30 +40,31 @@ It is handed over as two commits: groups 1 to 3, then groups 4 and 5. Each is wh
 
 ## 4. Find in Files
 
-- [ ] 4.1 Write `src\search.rs` with the crate `ignore` (design D5, D6, D7); verify by unit tests of case, whole words,
+- [x] 4.1 Write `src\search.rs` with the crate `ignore` (design D5, D6, D7); verify by unit tests of case, whole words,
   several matches in a line, an emoji before a match, code page 437, unsaved text, `.gitignore` with and without Git, a
   `.gitignore` above the panel's folder, one between it and the searched subfolder, a file over 4 MB, the limit of 2,000
   lines and the stop flag
-- [ ] 4.2 The search box, the two choices, the progress, Stop and the results in the Find Results tab, shared with Find
+- [x] 4.2 The search box, the two choices, the progress, Stop and the results in the Find Results tab, shared with Find
   All Uses (design D8, D9; spec `find-in-files`); verify by a window test of each scenario, and that the tests of Find
   All Uses still pass
-- [ ] 4.3 Time a search in Civil War Strategy's folder with a release build; verify that it takes less than a second, or
-  write down how long it took and why
+- [x] 4.3 Time a search in Civil War Strategy's folder with a release build; verify that it takes less than a second, or
+  write down how long it took and why. 0.1 to 0.15 s for 266 text files (2026-12-28). One first search took 2.9 s: its
+  files were not in the disk's cache, and a compile was running
 
 ## 5. Replace
 
-- [ ] 5.1 Move the opening of closed files out of `rename` into a function for both; verify that the tests of Rename pass
+- [x] 5.1 Move the opening of closed files out of `rename` into a function for both; verify that the tests of Rename pass
   unchanged
-- [ ] 5.2 Replace the listed matches, all or none (design D10); verify by a window test of each scenario, and of two
+- [x] 5.2 Replace the listed matches, all or none (design D10); verify by a window test of each scenario, and of two
   matches in one line, a file deleted meanwhile, and a closed file in code page 437 that keeps its other bytes at the save
 
 ## 6. Checks of the whole
 
-- [ ] 6.1 Run `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test`; verify all three end clean
-- [ ] 6.2 Drive the IDE on the hidden desktop with the released `qb64rust` and a copy of Civil War Strategy: the panel, a
+- [x] 6.1 Run `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test`; verify all three end clean
+- [x] 6.2 Drive the IDE on the hidden desktop with the released `qb64rust` and a copy of Civil War Strategy: the panel, a
   file opened from it, `qb64rust.toml`, a search, a replacement in three files and its Undo; verify each by a
   screenshot in the light and the dark theme
-- [ ] 6.3 Update `README.md`, study 01 §5, §6 and §8 (the four changes of step 4) and `docs\DECISIONS.md`; verify the line
+- [x] 6.3 Update `README.md`, study 01 §5, §6 and §8 (the four changes of step 4) and `docs\DECISIONS.md`; verify the line
   count against `wc -l` of `src\*.rs`
 
 ## Workflow follow-up

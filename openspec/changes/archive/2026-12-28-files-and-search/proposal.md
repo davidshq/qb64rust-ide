@@ -51,6 +51,7 @@ Not in this change:
   `src\session.rs`, `src\setup.rs`, `src\saving.rs` and `src\app.rs`.
 - **QB64Rust.** Nothing changes there.
 - **Dependencies.** `ignore` 0.4 (MIT or Unlicense), which reads `.gitignore`. gpui-kit's build already compiles it for
-  a macro, but it is new in the program itself.
+  a macro, but it is new in the program itself. `regex` 1 (MIT or Apache-2.0), which finds a text in any letter case; it
+  was in the program already, through other crates.
 - **Order.** The change `debugger` is archived first: both change the requirement on the three panels.
 - **Documents.** `README.md`, study 01 §5, §6 and §8, and `docs\DECISIONS.md`.

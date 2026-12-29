@@ -249,7 +249,8 @@ part is a window over it. The step is §8's.
 | | Code page 437 and UTF-8 files, and converting between them | `qb64rust/documentEncoding`, `qb64rust/declaredEncoding` | Built |
 | | Split editor, bookmarks | | 4, 6 |
 | **Moving around** | The SUBs list of the whole program | `workspace/symbol` | Built |
-| | The folder's files, recent programs, find in files, the command list | | 4 (recent: built) |
+| | The folder's files, recent programs, find and replace in files | | Built |
+| | The command list | | 4 |
 | **Running** | Run, build only, check without building, the command line, the Output panel | `qb64rust` | Built |
 | | A scratch program: code that runs without being saved as a file or a project (§6a) | `qb64rust` | Built |
 | | Run in the browser | `qb64rust --target wasm`, `qb64rust serve` | 4 |
@@ -299,19 +300,21 @@ to avoid.
 ## 7. What it is today
 
 The prototype of 2026-12-21, built as the OpenSpec change `prototype-window`, the eight changes of step 1, the
-installer of step 2, and the debugger of step 3 without its Immediate tab
+installer of step 2, the debugger of step 3 without its Immediate tab, and the first change of step 4
 (§8). `README.md` lists what it does; the specs are in `openspec\specs\`.
 
 - **Built:** the rows marked "Built" in §6. A menu bar (File, Edit, Search, View, Run, Debug, Help) and a toolbar of
-  five buttons, which are the debugger's while a program is stopped. The three panels of §5: SUBs, Breakpoints and Call
-  Stack on the left; Help, History, Settings, Variables and Watch as tabs on the right; Problems, Output and
+  five buttons, which are the debugger's while a program is stopped. The three panels of §5: Files, SUBs, Breakpoints and
+  Call Stack on the left; Help, History, Settings, Variables and Watch as tabs on the right; Problems, Output and
   Find Results as tabs at the bottom. Save As, Save All, Exit, and Ctrl+F5.
 - **Measured on Windows:** the exe is 35.2 MiB. The window appears in about 350 ms. Typing at the end of a
   5,085-line program is no slower than in a one-line program. With 20 files of 2,000 lines open at the last
   close, a debug build answers its first command 0.7 s after the start, against 0.4 to 0.5 s with one file
   (2026-12-23).
-- **Size:** 24,670 lines of Rust in 54 files, tests included (2026-12-27).
-- **Tests:** 428, of which 258 drive the whole window headless (eleven files `src\*_tests.rs`, which `README.md`
+- **Search:** Find in Files looks through the 266 text files of Civil War Strategy in 0.1 to 0.15 s, in a release
+  build (2026-12-28). One first search took 2.9 s, while a compile was running.
+- **Size:** 29,431 lines of Rust in 61 files, tests included (2026-12-28).
+- **Tests:** 546, of which 345 drive the whole window headless (fourteen files `src\*_tests.rs`, which `README.md`
   names), with no `qb64rust` and no file dialog, and some draw it to a picture through wgpu
   (`src\screenshot_tests.rs`). The real server, the real debugger and the file dialogs are still checked by hand.
 - **The Windows installer** (the change `windows-installer`): 92.1 MB, with QB64Rust 0.11.0, its C++ toolchain and the
@@ -351,6 +354,15 @@ After step 5 we try the day's work of §3.
 | 8 | `look-and-settings` | The light, dark and classic blue themes, font size, the IDE's own settings, expanding the selection. Done |
 
 Changes 7 and 8 rest on answers of QB64Rust's language server that its release 0.11.0 has.
+
+**Step 4 is four OpenSpec changes** (2026-12-28). The last three have no names yet, and their order is a proposal:
+
+| | Change | What it holds (§6's rows) |
+|---|---|---|
+| 1 | `files-and-search` | The Files panel, files that are not BASIC as plain text, find and replace in files. Done |
+| 2 | | New project, the program's settings as a form, choose the program, clean the build files |
+| 3 | | The command list, key sets and changing a key |
+| 4 | | The split editor, run in the browser |
 
 **What stays after the writing:** the user's time to look at each screen, likely twice; a build and a test
 run of the IDE at each release; gpui and `gpui-component` to keep current, while gpui is still before 1.0;

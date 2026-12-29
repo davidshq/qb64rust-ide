@@ -25,6 +25,10 @@ sha2 = "0.11"
 flate2 = "1"
 jiff = "1"
 similar = "2"
+# Find in Files: the walk that heeds `.gitignore`, and the text in any case. gpui-kit's own dependencies already build
+# both.
+ignore = "0.4"
+regex = "1"
 
 # Windows' functions that let the running IDE come to the front and that cut a command line into words. gpui-kit's own
 # dependencies already build this version.

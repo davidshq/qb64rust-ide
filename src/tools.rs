@@ -13,9 +13,11 @@ use gpui_kit::*;
 use lsp_types::{CodeAction, Location, ParameterLabel, SignatureHelp, SymbolInformation, SymbolKind, TextEdit};
 use serde_json::{Value, json};
 
+use super::find_files::{Results, Row};
+use super::tabs::read_as;
 use super::{BottomTab, Ide, LeftTab, Status, no_compiler};
 use crate::edits::{self, Applied};
-use crate::files::{OnDisk, Unopened, assumed, choose_encoding, decode, name_of, read_to_open, same_path};
+use crate::files::{Declared, OnDisk, Unopened, assumed, choose_encoding, decode, name_of, read_to_open, same_path};
 use crate::lsp_client::path_of;
 use crate::menus::{CloseRename, FindUses, FormatFile, ParameterHint, Rename, ShowSubs};
 use crate::providers::{Document, answer};
@@ -45,24 +47,24 @@ pub enum SubRow {
     Sub(Rc<Sub>),
 }
 
-/// A use of a name.
-pub struct Use {
-    /// The file, the line and the line's text.
-    pub label: String,
+/// A file that is not open, read to be opened.
+pub struct ClosedFile {
     /// The file.
     pub path: PathBuf,
-    /// The line, from 0.
-    pub line: u32,
-    /// The column, from 0.
-    pub column: u32,
+    file: OnDisk,
+    declared: Option<Declared>,
 }
 
-/// The uses of a name, as the Find Results tab shows them.
-pub struct Uses {
-    /// What was looked for, and how much was found.
-    pub title: String,
-    /// The uses, file by file.
-    pub rows: Rc<Vec<Use>>,
+impl ClosedFile {
+    /// The text it opens with.
+    pub fn text(&self) -> String {
+        read_as(&self.path, &self.file, self.declared).1
+    }
+
+    /// The text it would open with if nothing declared its encoding.
+    pub fn undeclared_text(&self) -> String {
+        read_as(&self.path, &self.file, None).1
+    }
 }
 
 /// The question for a new name, above the code.
@@ -160,7 +162,7 @@ fn changes_of(edit: &Value) -> Result<Changes, String> {
 }
 
 /// `1 place`, `2 places`.
-fn count(n: usize, what: &str) -> String {
+pub fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
@@ -194,7 +196,7 @@ impl Ide {
     }
 
     /// Takes in what was typed in every open file, and gives the texts.
-    fn texts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Texts {
+    pub(super) fn texts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Texts {
         let ids: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
         for id in ids {
             self.text_changed(id, window, cx);
@@ -340,6 +342,7 @@ impl Ide {
             return;
         };
         let before = self.texts(window, cx);
+        let lists = self.find.asked;
         let (text, offset) = self.cursor_text(cx);
         let word = word_at(&text, offset);
         let more = json!({ "context": { "includeDeclaration": true } });
@@ -353,6 +356,8 @@ impl Ide {
                         let why = "The uses were not listed: the code was changed meanwhile; try again";
                         this.say(Status::Problem(why.into()), cx);
                     }
+                    // A list that was asked for later is not replaced by this one.
+                    Some(_) if this.find.asked != lists => {}
                     Some(found) => this.show_uses(&word, &found, cx),
                     None if word.is_empty() => this.say(Status::Note("There is no name at the cursor".into()), cx),
                     None => this.say(Status::Note(format!("No uses of {word} were found")), cx),
@@ -376,16 +381,19 @@ impl Ide {
             let name = self
                 .tab_of(&path)
                 .map_or_else(|| name_of(&path), |ix| self.tabs[ix].name());
-            rows.push(Use {
+            rows.push(Row {
+                marks: Vec::new(),
                 label: format!("{name}, line {}: {line}", start.line + 1),
                 path,
                 line: start.line,
                 column: start.character,
             });
         }
-        self.uses = Some(Uses {
+        self.find.ask();
+        self.find.results = Some(Results {
             title: format!("{word}: {} in {}", count(rows.len(), "use"), count(texts.len(), "file")),
             rows: Rc::new(rows),
+            searched: None,
         });
         self.show_bottom(BottomTab::FindResults, cx);
     }
@@ -480,7 +488,10 @@ impl Ide {
             state.set_selected_range(range, cx);
             state.replace(inserted, window, cx);
             state.set_selected_range(new.cursor..new.cursor, cx);
-            state.set_scroll_y_f64(scroll, cx);
+            // One that was never drawn has no scroll position, and one that is set counts more than a later jump.
+            if state.text_bounds().is_some() {
+                state.set_scroll_y_f64(scroll, cx);
+            }
         });
         self.text_changed(id, window, cx);
     }
@@ -650,30 +661,55 @@ impl Ide {
                 return Ok((places, files));
             }
             // All are read before one is opened: a file that cannot be read stops the rename.
-            let mut files = Vec::new();
-            for path in closed {
-                let file = read_to_open(&path).map_err(|why| match why {
-                    Unopened::Missing => format!("{} could not be read: it was not found", path.display()),
-                    why => why.says(&path),
-                })?;
-                files.push((file, path));
-            }
-            for (file, path) in files {
-                let declared = this.update(cx, |this, cx| this.ask_declared(&path, cx)).map_err(gone)?;
-                let declared = match declared {
-                    Some(declared) => declared.await,
-                    None => None,
-                };
-                this.update_in(cx, |this, window, cx| {
-                    if this.tab_of(&path).is_none() {
-                        let tab = this.file_tab(path, &file, declared, window, cx);
-                        this.tabs.push(tab);
-                        this.keep_soon(cx);
-                    }
-                })
-                .map_err(gone)?;
-            }
+            let closed = Self::read_closed(this, closed, cx).await?;
+            this.update_in(cx, |this, window, cx| {
+                for file in closed {
+                    this.open_closed(file, window, cx);
+                }
+            })
+            .map_err(gone)?;
             opened = true;
+        }
+    }
+
+    /// Reads files that are not open, to be opened with [`Ide::open_closed`]. One that would not open is an error.
+    pub(super) async fn read_closed(
+        this: &WeakEntity<Self>,
+        paths: Vec<PathBuf>,
+        cx: &mut AsyncWindowContext,
+    ) -> Result<Vec<ClosedFile>, String> {
+        let gone = |_| "the window closed".to_string();
+        let read = cx.background_executor().spawn(async move {
+            let read = |path: PathBuf| match read_to_open(&path) {
+                Ok(file) => Ok((path, file)),
+                Err(Unopened::Missing) => Err(format!("{} could not be read: it was not found", path.display())),
+                Err(why) => Err(why.says(&path)),
+            };
+            paths.into_iter().map(read).collect::<Result<Vec<_>, _>>()
+        });
+        let read = read.await?;
+        // All are asked about at once: a server that does not answer is waited for only once.
+        let asked = this.update(cx, |this, cx| {
+            let ask = |(path, file): (PathBuf, OnDisk)| (this.ask_declared(&path, cx), path, file);
+            read.into_iter().map(ask).collect::<Vec<_>>()
+        });
+        let mut files = Vec::new();
+        for (declared, path, file) in asked.map_err(gone)? {
+            let declared = match declared {
+                Some(declared) => declared.await,
+                None => None,
+            };
+            files.push(ClosedFile { path, file, declared });
+        }
+        Ok(files)
+    }
+
+    /// Opens a file that was read, behind the one in front, unless it was opened meanwhile.
+    pub(super) fn open_closed(&mut self, closed: ClosedFile, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tab_of(&closed.path).is_none() {
+            let tab = self.file_tab(closed.path, &closed.file, closed.declared, window, cx);
+            self.tabs.push(tab);
+            self.keep_soon(cx);
         }
     }
 

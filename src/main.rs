@@ -23,6 +23,8 @@ mod files;
 mod files_panel_tests;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod find_files_tests;
 mod folder;
 mod folding;
 mod health;
@@ -52,6 +54,7 @@ mod run_options;
 mod running_tests;
 #[cfg(all(test, windows))]
 mod screenshot_tests;
+mod search;
 mod session;
 mod settings;
 #[cfg(test)]
