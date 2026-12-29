@@ -146,6 +146,62 @@
   .menu i.l { background: #eee3d0; color: #7a5200; }
   .legend { margin: 0 0 12px; color: var(--note); }
   .legend i { font-style: normal; font-size: 11px; border-radius: 8px; padding: 1px 8px; margin: 0 4px 0 10px; }
+  /* The assistant and the form designer, drawings 10 to 15 */
+  .tag.l { background: #eee3d0; color: #7a5200; }
+  .asst { overflow: auto; } .asst h3 { margin: 0 0 2px; font-size: 17px; } .asst p { margin: 8px 0; }
+  .asst h4 { margin: 11px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+  .asst pre { border: 1px solid var(--line); border-radius: 5px; padding: 7px 9px; margin: 6px 0; font: 12.5px/1.5 Consolas, monospace; }
+  .asst .fr { display: flex; align-items: center; gap: 9px; margin: 5px 0; }
+  .asst .ck { width: 15px; height: 15px; border: 1px solid var(--muted); border-radius: 3px; text-align: center; font-size: 11px;
+    line-height: 13px; }
+  .asst .ck.y { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .pick { display: flex; gap: 10px; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; margin: 6px 0; }
+  .pick.on { border-color: var(--accent); background: var(--sel); } .pick small { display: block; color: var(--muted); }
+  body.blue .pick.on small { color: var(--text); }
+  .rb { width: 14px; height: 14px; border: 1px solid var(--muted); border-radius: 50%; flex: none; margin-top: 3px; }
+  .rb.y { border: 4px solid var(--accent); background: #fff; }
+  .warnbox { border-left: 3px solid var(--warn); padding: 4px 10px; }
+  .you { background: var(--sel); border-radius: 8px; padding: 7px 11px; margin: 2px 0 10px 40px; }
+  .src { color: var(--muted); font-size: 12px; } .okk { color: var(--ok); font-weight: 700; } .step { padding: 1px 0; }
+  .chip { border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; color: var(--text); }
+  .ask { border-top: 1px solid var(--line); padding: 8px 10px 10px; flex: none; }
+  .askbox { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--accent); border-radius: 6px;
+    padding: 5px 6px 5px 10px; margin-top: 7px; }
+  .code div.lit { background: var(--sel); }
+  .code div.add { background: #1a7f3733; } .code div.del { background: #cf222e33; text-decoration: line-through; }
+  body.blue .code div.add { background: #00600f; } body.blue .code div.del { background: #7a0030; }
+  .code .inl { font: 12px "Segoe UI", sans-serif; } .code .inl .btn { padding: 1px 9px; }
+  .code .lens { color: var(--muted); font: 12px "Segoe UI", sans-serif; }
+  .tabs .switch { border: 0; } .tabs .switch b { border-bottom: 2px solid var(--accent); }
+  .canvas { flex: 1; position: relative; padding: 34px 70px; overflow: hidden;
+    background: radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 12px 12px var(--win); }
+  /* The form is the program's own window, so it keeps its look in every theme. */
+  .fw { background: #f4f5f7; color: #1c2430; border: 1px solid #8b94a3; border-radius: 6px; box-shadow: 0 6px 18px #0003; position: relative; }
+  .fw.live { width: 420px; min-width: 330px; max-width: 100%; min-height: 236px; resize: both; overflow: hidden; }
+  .ft { background: #fff; border-bottom: 1px solid #d5dae2; border-radius: 6px 6px 0 0; padding: 5px 12px; font-size: 12.5px; display: flex;
+    justify-content: space-between; }
+  .ft span { letter-spacing: 9px; color: #777; }
+  .fb { padding: 16px; } .fb [data-c] { position: relative; }
+  .fgrid { display: grid; grid-template-columns: max-content 1fr; gap: 11px 14px; align-items: center; padding: 3px; }
+  .fin { background: #fff; border: 1px solid #a5adba; border-radius: 3px; padding: 4px 8px; }
+  .bar { height: 22px; background: linear-gradient(#a5adba, #a5adba) center / 100% 3px no-repeat; position: relative; }
+  .bar i { position: absolute; left: 14%; top: 3px; width: 11px; height: 16px; background: #1f6feb; border-radius: 3px; }
+  .frow { display: flex; gap: 9px; margin-top: 14px; padding: 3px; }
+  .fbtn { background: #fff; border: 1px solid #8b94a3; border-radius: 4px; padding: 5px 16px; }
+  .fbtn.lit { outline: 2px solid #1f6feb; outline-offset: 2px; }
+  .fpay { margin-top: 14px; padding: 0 3px; font-size: 16px; font-weight: 600; }
+  .drop { grid-column: 1 / 3; height: 3px; background: #1f6feb; border-radius: 2px; position: relative; }
+  .drop em { position: absolute; right: -52px; top: -13px; font-style: normal; background: #1f6feb; color: #fff; border-radius: 4px;
+    padding: 2px 10px; opacity: .88; box-shadow: 0 3px 8px #0004; }
+  #designer .fw [data-c], #designer #outline [data-c] { cursor: pointer; }
+  #designer .fw .picked { outline: 1.5px solid #1f6feb; outline-offset: 2px; }
+  .hd { position: absolute; width: 7px; height: 7px; background: #fff; border: 1.5px solid #1f6feb; }
+  .tb { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; font-size: 12px; }
+  .tb span { border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; text-align: center; white-space: nowrap; }
+  .tb span.on { border-color: var(--accent); background: var(--sel); }
+  .tb.box { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); } .tb.box span { border-style: dashed; }
+  .ph { margin: 13px 0 3px; font-size: 13px; } .ph small { color: var(--muted); font-weight: 400; }
+  .pr { display: flex; border-bottom: 1px solid var(--line); padding: 2.5px 2px; } .pr span:first-child { width: 86px; flex: none; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -154,7 +210,8 @@
     <button data-t="" class="on">Light</button><button data-t="dark">Dark</button><button data-t="blue">Classic blue</button>
   </div>
   <h1>The QB64Rust IDE: mockups</h1>
-  <p>Drawings for the study <code>01-the-ide.md</code>, made on 2026-12-21. They are HTML and CSS, not the IDE.
+  <p>Drawings for the study <code>01-the-ide.md</code>, made on 2026-12-21 (10 to 15,
+  the assistant and the form designer, on 2026-12-29). They are HTML and CSS, not the IDE.
   The idea they show: <b>one window that grows with the program.</b> It opens as an empty editor. The panels
   of a full IDE (files, the debugger, tests, find in files, settings) are all there, and each one shows when it
   is first used and stays where it was put. The yellow numbers refer to the notes under each drawing.</p>
@@ -587,6 +644,295 @@ CIRCLE (320, 200), 40, _RGB32(255, 220, 0)</pre>
   </div>
 </section>
 
+<section data-t="10. Assistant: first opened" data-s="Nothing until it is asked for">
+  <h2>10. The assistant, the first time <span class="tag l">later: a study first</span></h2>
+  <p class="what">Tools, Assistant opens a tab in the right panel. Until someone does that, the IDE shows no trace of it: no button, no
+  offer, no grey text in the code. Nothing is connected and nothing is sent before the choice made here.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> guess.bas - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span class="open">Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="sep"></span><span class="btn flat">Examples</span><span class="btn flat">Help <kbd>F1</kbd></span></div>
+    <div class="mid">
+      <div class="center">
+        <div class="code"><div data-n="1"><span class="k">RANDOMIZE TIMER</span></div><div data-n="2">secret = <span class="k">INT</span>(<span class="k">RND</span> * <span class="d">100</span>) + <span class="d">1</span></div><div data-n="3"><span class="k">DO</span></div><div data-n="4">    <span class="k">INPUT</span> <span class="s">"Your guess"</span>; guess</div><div data-n="5">    <span class="k">IF</span> guess &lt; secret <span class="k">THEN PRINT</span> <span class="s">"Too low"</span></div><div data-n="6">    <span class="k">IF</span> guess &gt; secret <span class="k">THEN PRINT</span> <span class="s">"Too high"</span></div><div data-n="7"><span class="k">LOOP UNTIL</span> guess = secret</div></div>
+      </div>
+      <div class="right" style="width:410px">
+        <div class="ptitle"><span>Help</span><span>Examples</span><span class="on">Assistant</span><i>✕</i> <b class="n">1</b></div>
+        <div class="pbody asst">
+          <h3>Assistant</h3>
+          <p>It answers questions about your program and can propose changes to it. You decide on each change.
+          The rest of the IDE works the same without it.</p>
+          <h4>Which one? <b class="n">2</b></h4>
+          <div class="pick on"><span class="rb y"></span><div><b>An agent on this computer</b><small>One you have installed and signed in to. Found: 1</small></div></div>
+          <div class="pick"><span class="rb"></span><div><b>A model on this computer</b><small>Nothing leaves the computer</small></div></div>
+          <div class="pick"><span class="rb"></span><div><b>A service, with your own key</b><small>The service bills you, not the IDE</small></div></div>
+          <h4>What it may do <b class="n">3</b></h4>
+          <div class="fr"><span class="ck y">✓</span> Read this program's files</div>
+          <div class="fr"><span class="ck y">✓</span> Check the program and run its tests</div>
+          <div class="fr"><span class="ck"></span> Run the program without asking each time</div>
+          <p class="warnbox">This agent sends what it reads to its maker's servers.</p>
+          <p><span class="btn go">Start</span> <span class="btn">Not now</span></p>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span class="ok">OK</span><span class="r"><span>Line 7, Col 26</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>A tab in the right panel, because its answers are read beside the code. It closes with ✕ or Esc like the others.</li>
+    <li><b class="n">2</b>The IDE ships no model and sells nothing. It would talk to an agent over an open protocol, so that no one maker is built in. Which protocol, and which of these three come first, is for the study.</li>
+    <li><b class="n">3</b>What it may do is said in plain words and can be changed at any time. Changing a file is not in the list: it always goes through drawing 12.</li>
+  </ol>
+</section>
+
+<section data-t="11. Assistant: a question" data-s="An answer beside the code">
+  <h2>11. Asking about the program <span class="tag l">later: a study first</span></h2>
+  <p class="what">A person new to programming asks why the guessing game says nothing at the end. The answer names the lines, shows the
+  code to add, and links to the IDE's own help.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> guess.bas - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span>Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="sep"></span><span class="btn flat">Examples</span><span class="btn flat">Help <kbd>F1</kbd></span></div>
+    <div class="mid">
+      <div class="center">
+        <div class="code"><div data-n="1"><span class="k">RANDOMIZE TIMER</span></div><div data-n="2">secret = <span class="k">INT</span>(<span class="k">RND</span> * <span class="d">100</span>) + <span class="d">1</span></div><div data-n="3"><span class="k">DO</span></div><div data-n="4">    <span class="k">INPUT</span> <span class="s">"Your guess"</span>; guess</div><div data-n="5">    <span class="k">IF</span> guess &lt; secret <span class="k">THEN PRINT</span> <span class="s">"Too low"</span></div><div data-n="6">    <span class="k">IF</span> guess &gt; secret <span class="k">THEN PRINT</span> <span class="s">"Too high"</span></div><div data-n="7" class="lit"><span class="k">LOOP UNTIL</span> guess = secret</div></div>
+      </div>
+      <div class="right" style="width:410px">
+        <div class="ptitle"><span>Help</span><span>Examples</span><span class="on">Assistant</span><i>✕</i></div>
+        <div class="pbody asst">
+          <div class="you">Why doesn't it say anything when I guess right?</div>
+          <p>The loop ends as soon as the guess is right, at <u>line 7</u>. No line comes after it, so the program ends there without a word. <b class="n">1</b></p>
+          <p>Put this after the loop:</p>
+          <pre><span class="k">PRINT</span> <span class="s">"Right! It was"</span>; secret</pre>
+          <p><span class="btn go">Put it in my program</span> <span class="btn">Copy</span> <b class="n">2</b></p>
+          <p class="src"><span class="okk">✔</span> Checked by the compiler: no errors <b class="n">3</b></p>
+          <p class="src">Help: <u>DO … LOOP</u> · <u>PRINT</u> <b class="n">4</b></p>
+        </div>
+        <div class="ask">
+          <div class="src">It sees: <span class="chip">guess.bas ✕</span> <span class="chip">+ add</span> <b class="n">5</b></div>
+          <div class="askbox"><span class="hint">Ask about your program</span><span class="btn go">Ask</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span class="ok">OK</span><span class="r"><span>Line 7, Col 26</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>A line number in an answer is a link. While it is pointed at, the line is lit in the code, as line 7 is here.</li>
+    <li><b class="n">2</b>The same two actions as on a help page: put it in, or copy it. Nothing goes into the program by itself.</li>
+    <li><b class="n">3</b>Code in an answer goes through the compiler before it is shown. When it does not compile, the answer says so instead of looking right. This is what the IDE adds over a general chat window.</li>
+    <li><b class="n">4</b>The links open the word's page in the Help tab. The reference is the authority, not the assistant.</li>
+    <li><b class="n">5</b>What it is given is always in view, and a file can be taken out.</li>
+  </ol>
+</section>
+
+<section data-t="12. Assistant: a change" data-s="Keep or undo each one">
+  <h2>12. Reviewing a change it proposes <span class="tag l">later: a study first</span></h2>
+  <p class="what">The failed test of drawing 5, handed to the assistant with "Ask about this failure". It proposes changes in two files.
+  They are shown in the code itself, and the files on disk are untouched until Keep.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> battle.bm - civil-war-strategy - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span>Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="btn">Test</span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="grow"></span><span class="btn flat">Program: <b>cws.bas</b> ▾</span></div>
+    <div class="mid">
+      <div class="center">
+        <div class="tabs"><span>cws.bas</span><span class="on">battle.bm ●</span><span>battle_test.bas ●</span></div>
+        <div class="code"><div data-n="58"><span class="c">' The men a side loses. odds is attacker against defender.</span></div><div data-n="59"><span class="k">FUNCTION</span> <span class="f">Casualties&amp;</span> (side <span class="k">AS</span> Army, odds <span class="k">AS SINGLE</span>)</div><div data-n="60">    <span class="k">DIM</span> share <span class="k">AS SINGLE</span></div><div data-n="61">    share = <span class="d">0.1</span></div><div data-n="62" class="del">    <span class="k">IF</span> odds &lt; <span class="d">0.5</span> <span class="k">THEN</span> share = <span class="d">0.1</span> + (<span class="d">1</span> - odds) / <span class="d">20</span></div><div data-n="+" class="add">    <span class="k">IF</span> odds &lt; <span class="d">1</span> <span class="k">THEN</span> share = <span class="d">0.1</span> + (<span class="d">1</span> - odds) / <span class="d">20</span>   <span class="inl"><span class="btn go">Keep</span> <span class="btn">Undo</span></span> <b class="n">1</b></div><div data-n="63">    <span class="f">Casualties&amp;</span> = side.strength * share</div><div data-n="64"><span class="k">END FUNCTION</span></div></div>
+        <div class="bottom" style="height:178px">
+          <div class="ptitle"><span>Problems</span><span>Output</span><span>Find results</span><span>Tests 13 of 13</span><span class="on">Changes 2</span><i>✕</i> <b class="n">2</b></div>
+          <div class="pbody">
+            <div class="row on"><span class="w mono" style="width:185px">battle.bm, line 62</span><span style="width:370px">Losses rise at any odds below 1, not only below 0.5</span><u>Keep</u> <u>Undo</u></div>
+            <div class="row"><span class="w mono" style="width:185px">battle_test.bas, line 9</span><span style="width:370px">A new test: TestLossesRiseJustBelowEvenOdds</span><u>Keep</u> <u>Undo</u></div>
+            <p><span class="btn go">Keep all</span> <span class="btn">Undo all</span> <span class="btn">Run with these changes</span> <b class="n">3</b></p>
+          </div>
+        </div>
+      </div>
+      <div class="right" style="width:370px">
+        <div class="ptitle"><span>Help</span><span class="on">Assistant</span><i>✕</i></div>
+        <div class="pbody asst">
+          <div class="you">TestFortifiedDefenderCutsTheOdds fails: expected 880, got 900. Why?</div>
+          <p>The fort cuts the odds to 0.6. <u>Casualties&amp;</u> adds losses only below 0.5, so the attacker loses the plain 100 men and not 120.</p>
+          <p>I propose to add them at any odds below 1.</p>
+          <p><b>This also changes unfortified battles</b> at odds between 0.5 and 1. If you did not mean that, the test's 880 may be what is wrong. <b class="n">4</b></p>
+          <h4>What it did</h4>
+          <div class="step">Read battle.bm, battle_test.bas</div>
+          <div class="step"><span class="okk">✔</span> Checked the program: no errors</div>
+          <div class="step"><span class="okk">✔</span> Ran the tests on a copy: 13 of 13</div> <b class="n">5</b>
+        </div>
+        <div class="ask">
+          <div class="src">It sees: <span class="chip">battle.bm ✕</span> <span class="chip">battle_test.bas ✕</span></div>
+          <div class="askbox"><span class="hint">Answer, or ask for something else</span><span class="btn go">Ask</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span>2 proposed changes, not kept yet</span><span class="r"><span>Line 62, Col 5</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>The old line and the new one, in place, with Keep and Undo beside them.</li>
+    <li><b class="n">2</b>Changes is a list that points into the code, so it is a tab of the bottom panel. The same view could serve step 7, "what I changed since the last commit".</li>
+    <li><b class="n">3</b>The whole set can be tried before it is kept. Keep all is one step for Ctrl+Z, and the local history has the version before it.</li>
+    <li><b class="n">4</b>It says what else the change does, and what it does not know. The person at the keyboard decides what the game's rule is.</li>
+    <li><b class="n">5</b>Every step it took is listed. The check and the tests are the IDE's own, so the ticks are results, not the assistant's word.</li>
+  </ol>
+</section>
+
+<section data-t="13. Form designer" data-s="Drawing a form">
+  <h2>13. Drawing a form <span class="tag l">later: needs a forms runtime first</span></h2>
+  <p class="what">Opening a form file gives a tab in the middle like any other. The toolbox and the properties take the right panel, and
+  the list of the form's controls takes the left. <b>Click a control in this drawing</b> to see its properties.</p>
+  <div class="win" id="designer">
+    <div class="titlebar"><span class="logo">QB</span> loan.frm - loan - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span>Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="sep"></span><span class="btn flat">Examples</span><span class="btn flat">Help <kbd>F1</kbd></span></div>
+    <div class="mid">
+      <div class="left" style="width:205px">
+        <div class="ptitle"><span>Files</span><span>SUBs</span><span class="on">Controls</span><i>✕</i> <b class="n">1</b></div>
+        <div class="pbody tree" id="outline">
+          <div data-c="LoanForm"><b>LoanForm</b> <small>form</small></div>
+          <div class="i1" data-c="Fields">Fields <small>grid</small></div>
+          <div class="i2" data-c="AmountLabel">AmountLabel</div><div class="i2" data-c="AmountBox">AmountBox</div>
+          <div class="i2" data-c="RateLabel">RateLabel</div><div class="i2" data-c="RateBox">RateBox</div>
+          <div class="i2" data-c="YearsLabel">YearsLabel</div><div class="i2" data-c="YearsBar">YearsBar</div>
+          <div class="i1" data-c="Buttons">Buttons <small>row</small></div>
+          <div class="i2" data-c="CalculateButton">CalculateButton</div><div class="i2" data-c="CloseButton">CloseButton</div>
+          <div class="i1" data-c="PaymentLabel">PaymentLabel</div>
+        </div>
+      </div>
+      <div class="center">
+        <div class="tabs"><span>loan.bas</span><span class="on">loan.frm</span><span class="grow" style="border:0"></span>
+          <span class="switch"><b>Drawing</b> Text</span> <b class="n" style="margin:5px">2</b></div>
+        <div class="canvas">
+          <div class="fw" data-c="LoanForm" style="width:440px">
+            <div class="ft">Loan calculator<span>─ ☐ ✕</span></div>
+            <div class="fb">
+              <div class="fgrid" data-c="Fields">
+                <div data-c="AmountLabel">Amount</div><div class="fin" data-c="AmountBox">12000</div>
+                <div data-c="RateLabel">Interest per year, %</div><div class="fin" data-c="RateBox">6</div>
+                <div class="drop"><em>Check box</em></div>
+                <div data-c="YearsLabel">Years: 5</div><div class="bar" data-c="YearsBar"><i></i></div>
+              </div>
+              <div class="frow" data-c="Buttons"><span class="grow"></span><div class="fbtn" data-c="CalculateButton">Calculate</div><div class="fbtn" data-c="CloseButton">Close</div></div>
+              <div class="fpay" data-c="PaymentLabel">Payment each month</div>
+            </div>
+          </div>
+          <b class="n" style="position:absolute; left:36px; top:182px">3</b>
+        </div>
+      </div>
+      <div class="right" style="width:310px">
+        <div class="ptitle"><span class="on">Form</span><span>Help</span><i>✕</i> <b class="n">4</b></div>
+        <div class="pbody" style="overflow:auto">
+          <div class="tb">
+            <span>Label</span><span>Button</span><span>Text box</span><span class="on">Check box</span><span>Radio button</span><span>List</span>
+            <span>Dropdown</span><span>Track bar</span><span>Progress bar</span><span>Picture</span><span>Menu</span><span>Timer</span>
+          </div>
+          <div class="tb box"><span>Row</span><span>Column</span><span>Grid</span><span>Tabs</span><span>Frame</span><span>Free place</span></div>
+          <h4 class="ph"><span id="pname"></span> <small id="ptype"></small> <b class="n">5</b></h4>
+          <div id="props"></div>
+          <h4 class="ph">When <b class="n">6</b></h4>
+          <div id="events"></div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span class="ok">OK</span><span class="r"><span id="pstat"></span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>Every control by name, nested as on the form. It is the way to reach a control that is covered or very small.</li>
+    <li><b class="n">2</b>The same file as a drawing or as text (drawing 15). There is no second, hidden file.</li>
+    <li><b class="n">3</b>A check box being dragged in. The blue line shows where it will land: between two rows of the grid, not at a pixel. "Free place" is the container for people who want to put things at exact positions.</li>
+    <li><b class="n">4</b>One tab with the toolbox above and the properties below, since both are used at once. The second group of tools is the containers that arrange what is in them.</li>
+    <li><b class="n">5</b>Only the properties that matter most, in BASIC's words. The full list is one click further.</li>
+    <li><b class="n">6</b>What can happen to the control, and the SUB that answers it. A double-click on the button writes that SUB and goes to it (drawing 14).</li>
+  </ol>
+</section>
+
+<section data-t="14. A button's code" data-s="From the form to its SUB">
+  <h2>14. Writing what a button does <span class="tag l">later: needs a forms runtime first</span></h2>
+  <p class="what">A double-click on Calculate wrote the empty SUB and put the cursor in it. The name joins the two: the control, an
+  underscore, the event, as in Visual Basic. The syntax here is a sketch. The language of forms is not designed.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> loan.bas - loan - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span>Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="sep"></span><span class="btn flat">Examples</span><span class="btn flat">Help <kbd>F1</kbd></span></div>
+    <div class="mid">
+      <div class="left" style="width:205px">
+        <div class="ptitle"><span>Files</span><span class="on">SUBs</span><i>✕</i></div>
+        <div class="pbody tree">
+          <div><b>loan.bas</b> <small>main program</small></div>
+          <div class="i1">Main</div>
+          <div><b>LoanForm</b> <small>loan.frm</small></div>
+          <div class="i1 on">CalculateButton_Click</div><div class="i1">CloseButton_Click</div><div class="i1">YearsBar_Change</div> <b class="n">1</b>
+        </div>
+      </div>
+      <div class="center">
+        <div class="tabs"><span class="on">loan.bas</span><span>loan.frm</span></div>
+        <div class="code"><div data-n="1">LoanForm.<span class="f">Show</span></div><div data-n="2"></div><div data-n="3"><span class="k">SUB</span> <span class="f">CalculateButton_Click</span>   <span class="lens">Calculate, on LoanForm</span> <b class="n">2</b></div><div data-n="4">    <span class="k">DIM</span> rate <span class="k">AS DOUBLE</span>, months <span class="k">AS LONG</span>, payment <span class="k">AS DOUBLE</span></div><div data-n="5">    rate = <span class="k">VAL</span>(RateBox.Text) / <span class="d">1200</span></div><div data-n="6">    months = YearsBar.Value * <span class="d">12</span></div><div data-n="7">    payment = <span class="k">VAL</span>(AmountBox.Text) * rate / (<span class="d">1</span> - (<span class="d">1</span> + rate) ^ -months)</div><div data-n="8">    PaymentLabel.</div><div data-n="9"><span class="k">END SUB</span></div><div data-n="10"></div><div data-n="11"><span class="k">SUB</span> <span class="f">CloseButton_Click</span></div><div data-n="12">    LoanForm.<span class="f">Close</span></div><div data-n="13"><span class="k">END SUB</span></div><div data-n="14"></div><div data-n="15"><span class="k">SUB</span> <span class="f">YearsBar_Change</span></div><div data-n="16">    <span class="u">YearLabel</span>.Text = <span class="s">"Years:"</span> + <span class="k">STR$</span>(YearsBar.Value)   <b class="n">4</b></div><div data-n="17"><span class="k">END SUB</span></div><div class="pop" style="left:185px; top:176px; width:330px"><div class="on"><b>Text</b><small>what the label says</small></div><div>Color<small>the color of its text</small></div><div>Visible<small>whether it is shown</small></div></div><b class="n" style="position:absolute; left:524px; top:182px">3</b></div>
+      </div>
+      <div class="right" style="width:350px">
+        <div class="ptitle"><span>Help</span><span class="on">Form</span><i>✕</i> <b class="n">5</b></div>
+        <div class="pbody canvas" style="padding:14px">
+          <div class="fw" style="width:100%">
+            <div class="ft">Loan calculator<span>─ ☐ ✕</span></div>
+            <div class="fb">
+              <div class="fgrid"><div>Amount</div><div class="fin">12000</div><div>Interest per year, %</div><div class="fin">6</div><div>Years: 5</div><div class="bar"><i></i></div></div>
+              <div class="frow"><span class="grow"></span><div class="fbtn lit">Calculate</div><div class="fbtn">Close</div></div>
+              <div class="fpay">Payment each month</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span class="er">Line 16: LoanForm has no control named YearLabel. Did you mean YearsLabel?</span><span class="r"><span>Line 8, Col 18</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>A form's SUBs are listed under the form, though they are in the program's file.</li>
+    <li><b class="n">2</b>A small grey note says which control a SUB answers. A click on it goes back to the form.</li>
+    <li><b class="n">3</b>The controls are known to the compiler, so completion lists a label's properties with what each one does.</li>
+    <li><b class="n">4</b>A misspelled control is an error while typing, not a surprise when the program runs. Renaming a control on the form renames it here too.</li>
+    <li><b class="n">5</b>The form can stay in view beside the code. The control whose SUB holds the cursor is lit.</li>
+  </ol>
+</section>
+
+<section data-t="15. The form as text" data-s="And its layout, live">
+  <h2>15. The same form as text <span class="tag l">later: needs a forms runtime first</span></h2>
+  <p class="what">For people who would rather type, and for reading what changed in a commit. <b>Drag the form's lower right corner</b>
+  in this drawing: the boxes stretch, the buttons stay at the right, and nothing is cut off.</p>
+  <div class="win">
+    <div class="titlebar"><span class="logo">QB</span> loan.frm - loan - QB64Rust <span class="wb">─ ☐ ✕</span></div>
+    <div class="menubar"><span>File</span><span>Edit</span><span>Search</span><span>View</span><span>Run</span><span>Debug</span><span>Tools</span><span>Help</span></div>
+    <div class="toolbar"><span class="btn go">▶ Run <kbd>F5</kbd></span><span class="btn">Step <kbd>F10</kbd></span><span class="sep"></span>
+      <span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="sep"></span><span class="btn flat">Examples</span><span class="btn flat">Help <kbd>F1</kbd></span></div>
+    <div class="mid">
+      <div class="center">
+        <div class="tabs"><span>loan.bas</span><span class="on">loan.frm</span><span class="grow" style="border:0"></span>
+          <span class="switch">Drawing <b>Text</b></span></div>
+        <div class="code"><div data-n="1"><span class="k">FORM</span> LoanForm</div><div data-n="2">    Text = <span class="s">"Loan calculator"</span></div><div data-n="3">    <span class="k">GRID</span> Fields                      <b class="n">1</b></div><div data-n="4">        Columns = <span class="d">2</span></div><div data-n="5">        <span class="k">LABEL</span> AmountLabel: Text = <span class="s">"Amount"</span></div><div data-n="6">        <span class="k">TEXTBOX</span> AmountBox: Text = <span class="s">"12000"</span></div><div data-n="7">        <span class="k">LABEL</span> RateLabel: Text = <span class="s">"Interest per year, %"</span></div><div data-n="8">        <span class="k">TEXTBOX</span> RateBox: Text = <span class="s">"6"</span></div><div data-n="9">        <span class="k">LABEL</span> YearsLabel: Text = <span class="s">"Years: 5"</span></div><div data-n="10">        <span class="k">TRACKBAR</span> YearsBar: Min = <span class="d">1</span>: Max = <span class="d">30</span>: Value = <span class="d">5</span></div><div data-n="11">    <span class="k">END GRID</span></div><div data-n="12">    <span class="k">ROW</span> Buttons</div><div data-n="13">        Align = Right                <b class="n">2</b></div><div data-n="14">        <span class="k">BUTTON</span> CalculateButton: Text = <span class="s">"Calculate"</span></div><div data-n="15">        <span class="k">BUTTON</span> CloseButton: Text = <span class="s">"Close"</span></div><div data-n="16">    <span class="k">END ROW</span></div><div data-n="17">    <span class="k">LABEL</span> PaymentLabel: Text = <span class="s">"Payment each month"</span></div><div data-n="18"><span class="k">END FORM</span></div></div>
+      </div>
+      <div class="right" style="width:640px">
+        <div class="ptitle"><span>Help</span><span class="on">Form</span><i>✕</i> <b class="n">3</b></div>
+        <div class="pbody canvas" style="padding:20px">
+          <div class="fw live">
+            <div class="ft">Loan calculator<span>─ ☐ ✕</span></div>
+            <div class="fb">
+              <div class="fgrid"><div>Amount</div><div class="fin">12000</div><div>Interest per year, %</div><div class="fin">6</div><div>Years: 5</div><div class="bar"><i></i></div></div>
+              <div class="frow"><span class="grow"></span><div class="fbtn">Calculate</div><div class="fbtn">Close</div></div>
+              <div class="fpay">Payment each month</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span class="ok">OK</span><span class="r"><span>Line 13, Col 22</span></span></div>
+  </div>
+  <ol class="notes">
+    <li><b class="n">1</b>Blocks inside blocks, as BASIC writes everything else, and as Visual Basic 6 kept its forms. The words are a sketch.</li>
+    <li><b class="n">2</b>The file says what belongs together and what may stretch. It does not hold computed positions, so moving one control changes one line.</li>
+    <li><b class="n">3</b>The form follows the text as it is typed. It should be drawn by the same code that draws it in the finished program, so what is seen here is what runs.</li>
+  </ol>
+</section>
+
 </main>
 <script>
   const sections = [...document.querySelectorAll('section')];
@@ -607,6 +953,49 @@ CIRCLE (320, 200), 40, _RGB32(255, 220, 0)</pre>
     document.querySelectorAll('.themes button').forEach(x => x.classList.toggle('on', x === b));
   });
   show(Math.max(0, Math.min(sections.length - 1, (parseInt(location.hash.slice(1), 10) || 1) - 1)));
+  // Drawing 13: a click on a control, or on its name in the list, shows its properties.
+  const FORM = {
+    LoanForm: ['form', [['Text', 'Loan calculator'], ['Smallest', 'fits its controls'], ['Resizable', 'yes']], [['Open', ''], ['Close', ''], ['Resize', '']]],
+    Fields: ['grid', [['Columns', '2'], ['Spacing', '11'], ['Stretch', 'column 2']], []],
+    Buttons: ['row', [['Align', 'right'], ['Spacing', '9']], []],
+    AmountLabel: ['label', [['Text', 'Amount']], [['Click', '']]],
+    AmountBox: ['text box', [['Text', '12000'], ['Accepts', 'numbers'], ['Enabled', 'yes']], [['Change', ''], ['Enter', '']]],
+    RateLabel: ['label', [['Text', 'Interest per year, %']], [['Click', '']]],
+    RateBox: ['text box', [['Text', '6'], ['Accepts', 'numbers'], ['Enabled', 'yes']], [['Change', ''], ['Enter', '']]],
+    YearsLabel: ['label', [['Text', 'Years: 5']], [['Click', '']]],
+    YearsBar: ['track bar', [['Min', '1'], ['Max', '30'], ['Value', '5']], [['Change', 'YearsBar_Change']]],
+    CalculateButton: ['button', [['Text', 'Calculate'], ['Key', 'Enter'], ['Enabled', 'yes']], [['Click', 'CalculateButton_Click']]],
+    CloseButton: ['button', [['Text', 'Close'], ['Key', 'Esc'], ['Enabled', 'yes']], [['Click', 'CloseButton_Click']]],
+    PaymentLabel: ['label', [['Text', 'Payment each month'], ['Font', '16, bold']], [['Click', '']]],
+  };
+  const designer = document.getElementById('designer');
+  function pick(name) {
+    const [type, props, events] = FORM[name];
+    const row = (a, b) => '<div class="pr"><span>' + a + '</span><span>' + b + '</span></div>';
+    designer.querySelectorAll('.hd').forEach(h => h.remove());
+    designer.querySelectorAll('[data-c]').forEach(e =>
+      e.classList.toggle(e.closest('.fw') ? 'picked' : 'on', e.dataset.c === name));
+    const control = designer.querySelector('.fw[data-c="' + name + '"], .fw [data-c="' + name + '"]');
+    for (const x of [0, 50, 100]) for (const y of [0, 50, 100]) {
+      if (x === 50 && y === 50) continue;
+      const h = document.createElement('span');
+      h.className = 'hd';
+      h.style.cssText = 'left:calc(' + x + '% - ' + (7 - x * 0.07) + 'px); top:calc(' + y + '% - ' + (7 - y * 0.07) + 'px)';
+      control.appendChild(h);
+    }
+    document.getElementById('pname').textContent = name;
+    document.getElementById('ptype').textContent = type;
+    document.getElementById('pstat').textContent = name + ', ' + type;
+    document.getElementById('props').innerHTML = row('Name', name) + props.map(p => row(...p)).join('') + '<small><u>All properties</u></small>';
+    document.getElementById('events').innerHTML = events.length
+      ? events.map(e => row(e[0], e[1] || '<span class="hint">double-click to write it</span>')).join('')
+      : '<span class="hint">Nothing: it only arranges what is in it.</span>';
+  }
+  designer.addEventListener('click', e => {
+    const hit = e.target.closest('[data-c]');
+    if (hit) pick(hit.dataset.c);
+  });
+  pick('CalculateButton');
 </script>
 </body>
 </html>

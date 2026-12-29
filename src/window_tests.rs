@@ -732,9 +732,10 @@ fn shown(fixture: &Fixture, cx: &mut TestAppContext, id: &'static str) -> bool {
 }
 
 #[gpui_kit::test]
-fn the_first_start_shows_no_panel(cx: &mut TestAppContext) {
+fn the_first_start_shows_only_the_files(cx: &mut TestAppContext) {
     let fixture = Fixture::open(cx);
-    for id in ["left-panel", "help-panel", "bottom-panel"] {
+    assert_eq!(fixture.label(cx, "left-panel"), "Files");
+    for id in ["help-panel", "bottom-panel"] {
         assert!(!shown(&fixture, cx, id), "{id} is closed at the first start");
     }
 }

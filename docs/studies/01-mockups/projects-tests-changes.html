@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The QB64Rust IDE: mockups of Files, Changes, Testing and Projects (study 01, §6a)</title>
+<style>
+  :root {
+    --page: #e9ebef; --ink: #1c2430; --dim: #566173; --note: #3a4350;
+    --win: #ffffff; --bar: #f4f4f4; --line: #e2e2e2; --text: #111111; --muted: #6d6d6d;
+    --primary: #171717; --primary-ink: #ffffff; --sel: #eef6ff; --pick: #d4d4d4; --field: #d4d4d4;
+    --ok: #157347; --err: #c81e1e; --warn: #8a5a00; --stop: #eedead; --add: #dcf5e3; --del: #fde3e3;
+    --kw: #0433ff; --fn: #795e26; --ty: #1f6f87; --str: #036a07; --num: #a31515; --com: #667078; --link: #0b57d0;
+  }
+  body.dark {
+    --win: #0a0a0a; --bar: #171717; --line: #2a2a2a; --text: #fafafa; --muted: #a1a1a1;
+    --primary: #fafafa; --primary-ink: #111; --sel: #14263c; --pick: #333333; --field: #3a3a3a;
+    --ok: #5fd08c; --err: #ff7b72; --warn: #e6b450; --stop: #55491d; --add: #12351f; --del: #451b1b;
+    --kw: #6cb0f0; --fn: #dcdcaa; --ty: #4ec9b0; --str: #a5d68a; --num: #f0a27a; --com: #949ca6; --link: #8ab8ff;
+  }
+  body.blue {
+    --win: #0000aa; --bar: #000080; --line: #5c5ce0; --text: #ffffff; --muted: #c8c8f4;
+    --primary: #ffffff; --primary-ink: #0000aa; --sel: #3333c4; --pick: #3333c4; --field: #8c8cf0;
+    --ok: #7dffa0; --err: #ff9c9c; --warn: #ffff55; --stop: #7a4a00; --add: #006050; --del: #7a1050;
+    --kw: #ffffff; --fn: #ffff55; --ty: #55ffff; --str: #ffff55; --num: #55ffff; --com: #c8c8f4; --link: #ffff55;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  header, main { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+  header { padding-top: 20px; }
+  h1 { font-size: 21px; margin: 0 0 4px; }
+  header p { margin: 0 0 12px; color: var(--note); max-width: 900px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px 26px; border-bottom: 1px solid #c3c9d3; }
+  nav div { display: flex; flex-wrap: wrap; align-items: baseline; }
+  nav b { font-size: 12px; color: var(--dim); margin-right: 4px; }
+  nav button { font: inherit; background: none; border: 0; border-bottom: 3px solid transparent; padding: 7px 8px;
+    color: var(--dim); cursor: pointer; }
+  nav button.on { color: var(--ink); border-bottom-color: #1f6feb; font-weight: 600; }
+  .themes { float: right; font-size: 12px; color: var(--dim); margin: 4px 0 0 20px; }
+  .themes button { font: inherit; border: 1px solid #b9c0cc; background: #fff; border-radius: 4px; padding: 2px 9px;
+    margin-left: 4px; cursor: pointer; color: #1c2430; }
+  .themes button.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  main { padding-top: 16px; padding-bottom: 60px; }
+  section { display: none; } section.on { display: block; }
+  h2 { font-size: 17px; margin: 0 0 4px; }
+  .what { margin: 0 0 12px; color: var(--note); max-width: 900px; }
+  ol.notes { margin: 16px 0 0; padding: 0; list-style: none; columns: 2; column-gap: 34px; }
+  ol.notes li { break-inside: avoid; margin: 0 0 9px; padding-left: 30px; position: relative; color: var(--note); }
+  ol.notes li > b.n { position: absolute; left: 0; top: 1px; }
+  b.n { display: inline-flex; width: 19px; height: 19px; border-radius: 50%; background: #f2b631; color: #111;
+    font: 700 11px/19px "Segoe UI", sans-serif; justify-content: center; flex: none; vertical-align: middle; margin-left: 4px; }
+  .decide { margin: 14px 0 0; padding: 10px 14px; background: #fff; border: 1px solid #c3c9d3; border-radius: 6px; color: var(--note); }
+  .decide b { color: var(--ink); }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+
+  /* The IDE's window, as it is built: see target\screenshots of the IDE's repo. */
+  .win { border: 1px solid #9aa3b2; border-radius: 8px; overflow: hidden; background: var(--win); color: var(--text);
+    font-size: 13px; line-height: 1.45; box-shadow: 0 8px 26px #0002; display: flex; flex-direction: column; height: 680px;
+    position: relative; }
+  .titlebar { height: 30px; display: flex; align-items: center; padding: 0 12px; font-size: 12px; background: var(--bar);
+    border-bottom: 1px solid var(--line); flex: none; }
+  .titlebar span { margin-left: auto; letter-spacing: 14px; color: var(--muted); }
+  .menubar { height: 29px; display: flex; align-items: center; padding: 0 4px; border-bottom: 1px solid var(--line); flex: none; }
+  .menubar span { padding: 3px 8px; border-radius: 4px; } .menubar span.open { background: var(--pick); }
+  .toolbar { height: 46px; display: flex; align-items: center; padding: 0 12px; gap: 8px; border-bottom: 1px solid var(--line); flex: none; }
+  .btn { display: inline-block; padding: 4px 10px; border: 1px solid var(--field); border-radius: 5px; white-space: nowrap; }
+  .btn.go { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+  .btn.flat { border-color: transparent; } .btn.small { padding: 1px 8px; font-size: 12px; } .btn.off { opacity: .45; }
+  .grow { flex: 1; } .muted { color: var(--muted); } .link { color: var(--link); text-decoration: underline; }
+  .ok { color: var(--ok); } .err { color: var(--err); } .warn { color: var(--warn); }
+  .mid { flex: 1; display: flex; min-height: 0; }
+  .left, .right { display: flex; flex-direction: column; min-height: 0; flex: none; }
+  .left { width: 290px; border-right: 1px solid var(--line); } .right { width: 400px; border-left: 1px solid var(--line); }
+  .center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .ptabs { display: flex; align-items: center; height: 32px; padding: 0 8px; border-bottom: 1px solid var(--line); flex: none; }
+  .ptabs span { padding: 4px 9px; background: var(--bar); white-space: nowrap; }
+  .ptabs span.on { background: var(--win); border: 1px solid var(--line); border-bottom: 0; }
+  .ptabs i { margin-left: auto; font-style: normal; color: var(--muted); padding: 0 4px; }
+  .tabs { display: flex; height: 26px; background: var(--bar); border-bottom: 1px solid var(--line); flex: none; }
+  .tabs span { padding: 3px 11px; border-right: 1px solid var(--line); white-space: nowrap; }
+  .tabs span.on { background: var(--win); } .tabs span::after { content: "✕"; font-size: 10px; margin-left: 11px; color: var(--muted); }
+  .body { flex: 1; overflow: hidden; padding: 8px 10px; }
+  .bottom { border-top: 1px solid var(--line); display: flex; flex-direction: column; flex: none; }
+  .status { height: 29px; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; flex: none; }
+  .status em { margin-left: auto; font-style: normal; color: var(--muted); }
+  .code { flex: 1; overflow: hidden; font: 13px/20px Consolas, "Cascadia Mono", monospace; white-space: pre; padding: 6px 0; }
+  .code div { height: 20px; } .code i { font-style: normal; display: inline-block; width: 46px; text-align: right;
+    padding-right: 14px; color: var(--muted); }
+  .code i.o { width: 38px; padding-right: 8px; }
+  .code .stop { background: var(--stop); } .code .bad { background: var(--del); } .code .add { background: var(--add); }
+  .code .del { background: var(--del); } .code .gap { color: var(--muted); background: var(--bar); }
+  .k { color: var(--kw); } .f { color: var(--fn); } .s { color: var(--str); } .d { color: var(--num); } .c { color: var(--com); }
+  .t { color: var(--ty); }
+  .row { display: flex; gap: 9px; padding: 3px 8px; border-radius: 5px; white-space: nowrap; align-items: center; }
+  .row.on { background: var(--pick); } .row .grow { overflow: hidden; text-overflow: ellipsis; } .in1 { padding-left: 24px; }
+  .form { padding: 18px 26px; flex: 1; overflow: hidden; min-width: 0; }
+  .form h3 { margin: 0 0 2px; font-size: 17px; font-weight: 600; } .form h4 { margin: 15px 0 4px; font-size: 13px; }
+  .fr { display: flex; align-items: center; gap: 10px; margin: 6px 0; min-height: 26px; }
+  .fr label { width: 190px; flex: none; } .fr.set label { font-weight: 600; }
+  .in { border: 1px solid var(--field); border-radius: 5px; padding: 3px 9px; min-width: 200px; display: inline-block; }
+  .ck { width: 15px; height: 15px; border: 1px solid var(--muted); border-radius: 3px; display: inline-block; flex: none;
+    text-align: center; font-size: 11px; line-height: 13px; vertical-align: -2px; margin-right: 6px; }
+  .ck.y { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+  .ra { width: 15px; height: 15px; border: 1px solid var(--muted); border-radius: 50%; flex: none; }
+  .ra.y { border: 5px solid var(--primary); }
+  .cols { display: flex; flex: 1; min-height: 0; } .cols .form + .form { border-left: 1px solid var(--line); }
+  .pop { position: absolute; background: var(--win); border: 1px solid var(--field); border-radius: 6px; box-shadow: 0 6px 18px #0003;
+    padding: 4px; z-index: 2; }
+  .pop div { padding: 4px 11px; display: flex; gap: 26px; border-radius: 4px; white-space: nowrap; } .pop div.on { background: var(--pick); }
+  .pop div .muted { margin-left: auto; } .pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  .ask { background: var(--bar); border-bottom: 1px solid var(--line); padding: 10px 14px; }
+  .states { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .states h3 { font-size: 14px; margin: 0 0 6px; } .states .win { height: 210px; box-shadow: none; }
+  .three { grid-template-columns: repeat(3, 1fr); } .three .win { height: 330px; }
+  .msg { border: 1px solid var(--field); border-radius: 5px; padding: 6px 9px; height: 92px; white-space: pre-line; }
+</style>
+</head>
+<body>
+<header>
+  <div class="themes">Colors:
+    <button data-c="" class="on">Light</button><button data-c="dark">Dark</button><button data-c="blue">Classic blue</button>
+  </div>
+  <h1>Files, Changes, Testing and Projects</h1>
+  <p>Mockups of the Files panel and of three rows of <code>01-the-ide.md</code> §6a, made on 2026-12-29. They are drawings, not the IDE. The window
+  looks as version 0.1.0 does. The program is Civil War Strategy; the edit to <code>railroad.bm</code> and the test it
+  breaks are made up. The yellow numbers refer to the notes under each drawing.</p>
+  <nav id="nav"></nav>
+</header>
+<main id="main"></main>
+
+<script>
+// ---------------------------------------------------------------- helpers
+const n = i => `<b class="n">${i}</b>`;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const WORDS = new RegExp([
+  /('.*$)/, /("[^"]*")/, /\b(SUB|FUNCTION|END|IF|THEN|ELSE|DIM|AS|EXIT|CALL|PRINT|FOR|TO|NEXT|AND)\b/,
+  /\b(INTEGER|SINGLE|LONG)\b/, /\b(Assert\w+|railroad_capacity|kept_between|Test\w+)\b/, /\b(\d+)\b/,
+].map(r => r.source).join('|'), 'g');
+const color = s => esc(s).replace(WORDS, (all, c, str, k, t, f) =>
+  `<span class="${c ? 'c' : str ? 's' : k ? 'k' : t ? 't' : f ? 'f' : 'd'}">${all}</span>`);
+/** Code lines: [number, text, class, mark after the text]. */
+const code = lines => `<div class="code">${lines.map(([no, text, cls = '', mark = '']) =>
+  `<div class="${cls}"><i>${no}</i>${color(text)}${mark}</div>`).join('')}</div>`;
+/** Lines of a difference: [old number, new number, text, class, mark]. */
+const diff = lines => `<div class="code">${lines.map(([a, b, text, cls = '', mark = '']) => cls === 'gap'
+  ? `<div class="gap">      ${esc(text)}</div>`
+  : `<div class="${cls}"><i class="o">${a}</i><i class="o">${b}</i>${cls === 'add' ? '+' : cls === 'del' ? '-' : ' '} ${color(text)}${mark}</div>`
+).join('')}</div>`;
+const ptabs = (names, on) => `<div class="ptabs">${names.map(x => `<span class="${x.startsWith(on) ? 'on' : ''}">${x}</span>`).join('')}<i>✕</i></div>`;
+const tabs = (names, on) => `<div class="tabs">${names.map(x => `<span class="${x === on ? 'on' : ''}">${x}</span>`).join('')}</div>`;
+const RUN = `<span class="btn go">Run&nbsp; F5</span><span class="btn">Test</span><span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="btn flat">Help&nbsp; F1</span>`;
+const PROGRAM = `<span class="btn flat muted">cws.bas ▾</span>`;
+const win = w => `<div class="win"><div class="titlebar">${w.title} - QB64Rust<span>─☐✕</span></div>
+  <div class="menubar">${['File', 'Edit', 'Search', 'View', 'Run', 'Debug', 'Help'].map(m => `<span class="${m === w.menu ? 'open' : ''}">${m}</span>`).join('')}</div>
+  <div class="toolbar">${w.tools || RUN}<span class="grow"></span>${w.program ?? PROGRAM}</div>${w.over || ''}
+  <div class="mid">${w.left ? `<div class="left">${w.left}</div>` : ''}<div class="center">${w.center}
+  ${w.bottom ? `<div class="bottom" style="height:${w.high || 250}px">${w.bottom}</div>` : ''}</div>${w.right ? `<div class="right">${w.right}</div>` : ''}</div>
+  <div class="status">${w.status}<em>${w.end ?? 'Code page 437'}</em></div></div>`;
+const LEFT = ['Files', 'SUBs', 'Breakpoints'], BOTTOM = ['Problems', 'Output', 'Find Results'];
+const ck = (on, text) => `<span><span class="ck ${on ? 'y' : ''}">${on === 'part' ? '–' : on ? '✓' : ''}</span>${text}</span>`;
+const fr = (label, value, set) => `<div class="fr ${set ? 'set' : ''}"><label>${label}</label>${value}${set ? ' <span class="muted" title="Back to the default">↺</span>' : ''}</div>`;
+const field = (text, wide) => `<span class="in" ${wide ? `style="min-width:${wide}px"` : ''}>${text}</span>`;
+
+// ------------------------------------------------------------- the program
+const RAIL = [
+  [64, '    IF opt_realism = REALISM_OFF THEN'], [65, '        railroad_capacity = train_capacity(side)'],
+  [66, '        EXIT FUNCTION'], [67, '    END IF'], [68, '    base_cities = rail_union_cities'],
+  [69, '    IF side = SIDE_REBEL THEN'], [70, '        base_cities = rail_rebel_cities'], [71, '    END IF'],
+  [72, '    capacity = train_capacity(side) + rail_per_city * (side_city_count(side) - base_cities)'],
+  [73, '    max_capacity = rail_most_times * train_capacity(side)'],
+  [74, '    railroad_capacity = kept_between(capacity, 0, max_capacity)'], [75, 'END FUNCTION'],
+];
+const HEAD = [
+  [59, "' The largest army that side's railroad can carry."], [60, 'FUNCTION railroad_capacity (side)'],
+  [61, '    DIM base_cities AS INTEGER'], [62, '    DIM max_capacity AS INTEGER'], [63, '    DIM capacity AS INTEGER'],
+];
+const TEST = [
+  [290, 'SUB TestTraincapacityWithRealism', '', ' ' + n(1)],
+  [291, '    train_capacity(1) = 600: opt_realism = 1: current_side = 1'],
+  [292, '    side_city_count(1) = 14: limit = railroad_capacity(1): AssertEqualInt 615, limit, "14 cities"'],
+  [293, '    side_city_count(1) = 11: limit = railroad_capacity(1): AssertEqualInt 600, limit, "11 cities"'],
+  [294, '    side_city_count(1) = 5: limit = railroad_capacity(1): AssertEqualInt 570, limit, "5 cities"'],
+  [295, '    train_capacity(1) = 20'],
+  [296, '    side_city_count(1) = 0: limit = railroad_capacity(1): AssertEqualInt 10, limit, "never less than half"', 'bad'],
+  [297, '    side_city_count(1) = 40: limit = railroad_capacity(1): AssertEqualInt 40, limit, "never more than twice"'],
+  [298, 'END SUB'],
+];
+const RAIL_DIFF = [
+  ['', '', 'FUNCTION railroad_capacity (side)', 'gap'],
+  [71, 71, '    END IF'],
+  [72, 72, '    capacity = train_capacity(side) + rail_per_city * (side_city_count(side) - base_cities)'],
+  [73, 73, '    max_capacity = rail_most_times * train_capacity(side)'],
+  [74, '', '    railroad_capacity = kept_between(capacity, max_capacity \\ rail_least_divisor, max_capacity)', 'del'],
+  ['', 74, '    railroad_capacity = kept_between(capacity, 0, max_capacity)', 'add'],
+  [75, 75, 'END FUNCTION'],
+];
+const testRow = (mark, name, says, on, ms) => `<div class="row in1 ${on ? 'on' : ''}"><span class="${mark === '✓' ? 'ok' : 'err'}">${mark}</span><span>${name}</span><span class="grow ${mark === '✓' ? 'muted' : 'err'}">${says}</span><span class="muted">${ms}</span></div>`;
+const change = (tick, name, folder, kind, on) => `<div class="row ${on ? 'on' : ''}">${ck(tick, '')}<span>${name}</span><span class="muted grow">${folder}</span><span class="muted">${kind}</span></div>`;
+
+// The Files panel: the marks of its rows; a row (depth, mark, name, note, class, what stands at the right); its head.
+const mark = (text, tone) => `<span style="font:700 9px/14px Consolas,monospace;width:24px;text-align:center;flex:none;border:1px solid;border-radius:3px;color:var(--${tone})">${text}</span>`;
+const BAS = mark('BAS', 'kw'), TST = mark('TST', 'ok'), PIC = mark('IMG', 'fn'), TXT = mark('TXT', 'muted'), RUNS = mark('▶', 'err');
+const DOT = '<span style="color:var(--link);font-weight:700">•</span>';
+const node = (depth, sign, name, note = '', cls = '', right = '') => `<div class="row ${cls}" style="padding:2px 8px 2px ${6 + depth * 18}px;gap:6px">${sign.length < 2 ? `<span class="muted" style="width:12px;flex:none">${sign}</span>` : sign}<span>${name}</span><span class="muted grow">${note}</span><span>${right}</span></div>`;
+const filesHead = (text, note, typed, only) => `<div style="padding:8px 8px 4px;flex:none"><div class="row" style="padding:0 0 6px;gap:4px"><b class="grow">civil-war-strategy</b>${['+ File', '+ Folder', '⊟', '▶'].map((sign, i) => `<span class="btn small" style="padding:0 5px;font-size:11px;${only && i === 3 ? 'background:var(--pick)' : ''}">${sign}</span>`).join('')}</div>
+  <div class="in ${typed ? '' : 'muted'}" style="display:block;min-width:0">${text}${note}</div></div>`;
+
+// --------------------------------------------------------------- the drawings
+const SCREENS = [
+{ area: 'Projects', name: 'New project', what: 'File, New Project… opens a form in a tab, not a window of its own. Plain New (Ctrl+N) stays as it is: an empty program, no questions.',
+  html: win({ title: 'New project', menu: 'File', program: '', tools: RUN.replace('<span class="btn">Test</span>', ''),
+    center: tabs(['Untitled', 'New project'], 'New project') + `<div class="cols"><div class="form">
+      <h3>New project</h3>
+      ${fr('Name', field('gem-hunt', 320))}
+      ${fr('In the folder', field('Documents\\basic', 320) + '<span class="btn">Browse…</span>')}
+      <h4>The language ${n(1)}</h4>
+      <div class="fr"><span class="ra y"></span><span>Modern BASIC <span class="muted">— edition next: every language extension, UTF-8, variables are declared</span></span></div>
+      <div class="fr"><span class="ra"></span><span>As QB64pe <span class="muted">— for code that must also build with QB64pe 4.7.0</span></span></div>
+      <h4>The built program goes</h4>
+      <div class="fr"><span class="ra y"></span><span>Beside the source</span></div>
+      <div class="fr"><span class="ra"></span><span>Into a folder <code>build</code> <span class="muted">— with a copy of the files the program reads</span></span></div>
+      <h4>Also</h4>
+      <div class="fr">${ck(0, 'A first test, <code>main_test.bas</code>')}</div>
+      <div class="fr">${ck(0, 'Keep its changes with Git')} ${n(2)}</div>
+      <div class="fr">${ck(0, 'Settings for VS Code')}</div>
+      <p><span class="btn go">Create</span> <span class="btn">Cancel</span></p></div>
+      <div class="form" style="max-width:370px"><h4 style="margin-top:4px">This makes ${n(3)}</h4>
+      <div class="row">gem-hunt</div><div class="row in1">main.bas <span class="muted">opens when it is made</span></div>
+      <div class="row in1">qb64rust.toml <span class="muted">the program's settings</span></div>
+      <h4>qb64rust.toml</h4><div class="code" style="font-size:12px;flex:none"><div>[project]</div><div>edition = "next"</div><div>main = "main.bas"</div></div>
+      <p class="muted">Already have a program? Open it and choose Program Settings in the File menu. That writes the file for it, and changes none of your code.</p></div></div>`,
+    status: '', end: '' }),
+  notes: ['The two editions <code>qb64rust init</code> offers. Modern is its default for a new project.',
+    'Off by default. The box is not there when Git is not installed.',
+    'What will be written, updated as the choices change. Nothing is on the disk until Create.'],
+  decide: 'Is Modern BASIC the right default here? It is what <code>init</code> does. Someone typing in a QB64 tutorial would meet errors about undeclared variables.' },
+
+{ area: 'Projects', name: 'Program settings', what: 'File, Program Settings… opens a form over <code>qb64rust.toml</code>. These are the real settings of Civil War Strategy.',
+  html: win({ title: 'Program settings - civil-war-strategy', menu: 'File',
+    center: tabs(['cws.bas', 'Program settings'], 'Program settings') + `<div class="cols"><div class="form">
+      <h3>Program settings ${n(1)}</h3><span class="muted">Kept in qb64rust.toml.</span> <span class="link">Open the file</span>
+      <h4>The program</h4>
+      ${fr('Main file', field('cws.bas ▾'))}
+      ${fr('Language', field('As QB64pe ▾'))}
+      ${fr('Source files are saved as', field('Code page 437 ▾'))}
+      ${fr('Declare every variable', ck(0, ''))}
+      <h4>Language extensions ${n(2)}</h4>
+      <div class="fr set" style="gap:22px;flex-wrap:wrap">${ck(1, '<b>ENUM</b>')}${ck(1, '<b>MODULES</b>')}${ck(0, 'COLLECTIONS')}${ck(0, 'TRYCATCH')}<span class="link">7 more</span></div>
+      <h4>Building</h4>
+      ${fr('Put the program in', field('build'))}
+      <div class="fr set" style="align-items:flex-start"><label>Copy these there</label><span class="in">CWS.CFG<br>HISCORE.CWS<br>graphics<br>scenarios<br>themes<br>docs/CWSDOC.TXT</span><span class="btn small">Add…</span></div></div>
+      <div class="form"><h4 style="margin-top:4px">Layout of the code ${n(3)}</h4>
+      ${fr('Keywords', field('PRINT ▾', 120), 1)}
+      ${fr('Indent', field('4 spaces ▾', 120))}
+      ${fr('One statement a line', ck(1, ''), 1)}
+      ${fr('IF as a block', ck(1, ''), 1)}
+      <div class="code" style="flex:none;border:1px solid var(--line);border-radius:5px;padding:6px 12px">${['IF a = 1 THEN', '    PRINT "one"', 'END IF'].map(l => `<div>${color(l)}</div>`).join('')}</div>
+      <h4>Warnings about likely mistakes</h4>
+      <div class="fr">${ck(1, 'A name used only once')}</div><div class="fr">${ck(1, 'A SUB that nothing calls')}</div>
+      <div class="fr">${ck(1, 'A label that nothing jumps to')}</div><div class="fr">${ck(1, 'Code that can never run')}</div>
+      <span class="link">11 more</span>
+      <p class="muted">A change holds at once. ${n(4)}</p></div></div>`,
+    status: '<span class="ok">OK</span>', end: '' }),
+  notes: ['The IDE\'s own Settings are in the right panel. This form is longer, so it has a tab.',
+    'Each has its description from <code>qb64rust --list-extensions</code> under the mouse.',
+    'Bold means the program sets it; ↺ goes back to the default. The box shows what the layout does.',
+    'The IDE changes only that line of the file. The comments someone wrote in it stay. When the file is open and unsaved, the change goes into its text.'],
+  decide: 'A tab, as drawn, or the right panel, beside the IDE\'s own settings?' },
+
+{ area: 'Projects', name: 'Program and clean', what: 'Two small commands. The name at the right of the toolbar becomes a list, and Run, Clean the Build Files asks before it removes anything.',
+  html: win({ title: 'railroad.bm - civil-war-strategy',
+    program: `<span class="btn">cws.bas ▾</span>${n(1)}`,
+    over: `<div class="pop" style="right:14px;top:101px;width:330px"><div class="on">✓ cws.bas <span class="muted">includes this file</span></div>
+      <div>&nbsp;&nbsp; tools\\theme\\check_vga_font.bas</div><div>&nbsp;&nbsp; tools\\theme\\dump_font.bas</div><hr><div>&nbsp;&nbsp; The program of the file in front ${n(2)}</div></div>`,
+    left: ptabs(LEFT, 'Files') + `<div class="body"><div class="row muted">civil-war-strategy</div><div class="row">› commands</div><div class="row">⌄ rules</div><div class="row in1">army.bm</div><div class="row in1">battle.bm</div><div class="row in1 on"><b>railroad.bm</b></div><div class="row">› tests</div><div class="row"><b>cws.bas</b> <span class="muted">main program</span></div><div class="row">qb64rust.toml</div></div>`,
+    center: tabs(['cws.bas', 'railroad.bm'], 'railroad.bm') + `<div class="ask"><b>Clean the build files of cws.bas?</b> ${n(3)}<br>
+      Removes the built program, <code>build\\cws.exe</code> (6.4 MB).<br>
+      <span class="muted">Leaves the other files in build, among them 3 saved games.</span><br>
+      <span style="display:inline-block;margin-top:8px"><span class="btn go">Clean</span> <span class="btn">Cancel</span></span></div>` + code([...HEAD, ...RAIL]),
+    status: '<span class="ok">OK</span>' }),
+  notes: ['Run runs this program, whichever file is in front. The list is there when the folder holds two or more programs; test files are not in it.',
+    'What the IDE does today: it finds the program that includes the file in front. Choosing a program holds until this is chosen again.',
+    'Clean never empties the folder. Civil War Strategy runs in <code>build</code> and saves its games there, so emptying it would lose them.'],
+  decide: 'Should choosing a program write <code>main</code> into <code>qb64rust.toml</code>, or stay a choice of the IDE on this computer? I would keep it in the IDE: it changes often, and the file is shared.' },
+
+{ area: 'Testing', name: 'Results', what: 'Test in the toolbar, or Run, Run the Tests. An edit of <code>railroad_capacity</code> took away its lower limit, and one of the 320 tests found it.',
+  html: win({ title: 'rules_test.bas - civil-war-strategy', high: 270,
+    center: tabs(['railroad.bm', 'rules_test.bas'], 'rules_test.bas') + code([...TEST]),
+    bottom: ptabs([...BOTTOM, 'Tests'], 'Tests') + `<div class="body"><div class="row" style="margin-bottom:4px"><span class="btn small">Run All</span><span class="btn small">Run the Failed</span><span class="btn small">Step Through This Test</span>
+      <span class="err">1 failed</span><span class="muted">319 passed</span><span class="grow"></span>${ck(0, 'Only the failed')} ${n(2)}</div>
+      <div class="row">⌄ tests\\rules_test.bas <span class="muted">319 of 320</span></div>
+      ${testRow('✕', 'TestTraincapacityWithRealism', 'line 296: never less than half: expected 10, got 0 ' + n(3), 1, '41 ms')}
+      ${testRow('✓', 'TestStarfinGivesEachSidesArmies', '', 0, '38 ms')}${testRow('✓', 'TestBub2SortsBrray', '', 0, '37 ms')}
+      ${testRow('✓', 'TestBubbleSortsTextsAndKeepsArrayBeside', '', 0, '40 ms')}${testRow('✓', 'TestTraincapacityWithoutRealism', '', 0, '38 ms')}</div>`,
+    status: `<span class="err">1 of 320 tests failed</span> ${n(4)}` }),
+  notes: ['A test is a SUB whose name starts with <code>Test</code>, in a file that ends in <code>_test.bas</code>. A right-click on it offers Run This Test and Step Through This Test.',
+    'The failed tests are listed first in each file.',
+    'A click goes to the line that failed. A test that printed something shows it under its row.',
+    'The Test button is there only when the folder has a test file. The tests run on their own, beside the code: typing goes on.'],
+  decide: '' },
+
+{ area: 'Testing', name: 'Step through a test', what: 'Step Through This Test runs that one test with the debugger, and stops at its first line. Here a few steps later, inside the SUB it tests.',
+  html: win({ title: 'railroad.bm - civil-war-strategy (stopped)',
+    tools: `<span class="btn go">Continue&nbsp; F5</span><span class="btn">Step&nbsp; F10</span><span class="btn">Into&nbsp; F11</span><span class="btn">Out</span><span class="btn">Stop</span><span class="btn flat">Save</span><span class="btn flat">Help&nbsp; F1</span>`,
+    program: `<span class="muted">Test: TestTraincapacityWithRealism</span>${n(1)}`,
+    left: ptabs(['Files', 'SUBs', 'Call Stack'], 'Call') + `<div class="body" style="padding:4px"><div class="row on">railroad_capacity, railroad.bm line 74</div><div class="row">TestTraincapacityWi…, rules_test.bas line 296</div>${n(2)}</div>`,
+    center: tabs(['railroad.bm', 'rules_test.bas'], 'railroad.bm') + code([...HEAD.slice(1), ...RAIL.slice(0, 10), [74, RAIL[10][1], 'stop', ' ' + n(3)], RAIL[11]]),
+    right: ptabs(['Help', 'History', 'Variables', 'Watch'], 'Variables') + `<div class="body"><div class="muted">FUNCTION railroad_capacity</div>
+      ${[['BASE_CITIES', '11'], ['MAX_CAPACITY', '<b class="err">40</b>'], ['CAPACITY', '-35']].map(([a, b]) => `<div class="row in1"><span class="grow">${a} <span class="muted">=</span> ${b}</span><span class="muted">INTEGER</span></div>`).join('')}</div>`,
+    status: 'Stopped at railroad.bm, line 74, in railroad_capacity' }),
+  notes: ['The debugger as it is today. Only this line of the toolbar says that a test runs, not the program.',
+    'The test\'s own SUB is at the bottom of the stack. What the test runner adds around it is not shown.',
+    'The next line shows the mistake: <code>capacity</code> is -35, and the lower limit is now 0 instead of 10.'],
+  decide: '' },
+
+{ area: 'Testing', name: 'Other states', what: 'What the Tests tab shows when there is no list of results yet.',
+  html: `<div class="states">${[
+    ['No test file yet', `<div class="row">This program has no tests.</div><div class="row muted">A test is a SUB that calls your code and checks the answer.</div><div class="row"><span class="btn">Write a First Test</span> <span class="link">How tests work</span></div>`, ''],
+    ['While they run', `<div class="row"><span class="btn small">Stop</span> 142 of 320 <span class="err">1 failed</span></div>${testRow('✕', 'TestTraincapacityWithRealism', 'line 296: never less than half: expected 10, got 0', 0, '41 ms')}${testRow('✓', 'TestBattleStrengthsStepByStep', '', 0, '39 ms')}`, 'Testing…'],
+    ['A test file does not build', `<div class="row"><span class="err">✕</span> tests\\rules_test.bas <span class="err">does not build: 1 error, in Problems</span></div><div class="row muted">Its 320 tests did not run.</div>`, '<span class="err">railroad.bm, line 74: a ) is missing</span>'],
+    ['A test that never ends', `${testRow('✕', 'TestTurnEnds', 'stopped after 30 seconds', 1, '30 s')}<div class="row in1"><span class="btn small">Step Through This Test</span></div>`, '<span class="err">1 of 320 tests failed</span>'],
+  ].map(([h, body, status]) => `<div><h3>${h}</h3><div class="win">${ptabs([...BOTTOM, 'Tests'], 'Tests')}<div class="body">${body}</div><div class="status">${status}</div></div></div>`).join('')}</div>`,
+  notes: ['Write a First Test makes <code>name_test.bas</code> with one test in it that passes, and opens it.',
+    'A row appears when its test ends, so a failure can be opened before the others are done.'],
+  decide: '' },
+
+{ area: 'Changes', name: 'What changed', what: 'View, Changes. The files that differ from the last commit, what differs in each, and a commit. Git does the work, and it must be installed.',
+  html: win({ title: 'railroad.bm: changes - civil-war-strategy', menu: 'View',
+    left: ptabs(['Files', 'SUBs', 'Changes'], 'Changes') + `<div class="body" style="display:flex;flex-direction:column;padding:6px"><div class="row muted">On modules-trial ${n(1)}</div>
+      ${change(1, 'railroad.bm', 'rules', 'changed', 1)}${change('part', 'rules_test.bas', 'tests', 'changed')}${change(0, 'design-review.md', 'docs', 'changed')}${change(0, 'notes.txt', '', 'new')}
+      <div class="row muted">Ticked files go into the commit. ${n(2)}</div><span class="grow"></span>
+      <div class="msg">Let a railroad carry nothing
+
+With no cities left, a side's railroad has no capacity.</div>
+      <div class="row" style="padding:8px 0 2px"><span class="btn go">Commit 2 files</span>${n(3)}</div></div>`,
+    center: tabs(['railroad.bm', 'railroad.bm: changes'], 'railroad.bm: changes') + `<div class="row" style="padding:6px 12px;border-bottom:1px solid var(--line)"><span class="grow">1 line removed, 1 added since the last commit ${n(4)}</span><span class="btn small">Open the File</span><span class="btn small">Undo This Change…</span></div>` + diff(RAIL_DIFF),
+    status: '3 files changed, 1 new' }),
+  notes: ['The branch, to read only. A commit onto <code>main</code> asks first.',
+    'A tick is Git\'s own staging, so the IDE and <code>git status</code> always agree. A dash means that a part of the file is staged from elsewhere; the IDE leaves that part as it is.',
+    'Waits until a file is ticked and there is a message. An unsaved file is saved first.',
+    'A click on a file opens this tab. Undo This Change puts the old lines back into the editor, where Undo takes that back.'],
+  decide: 'Commit only, as drawn, or also Push and Pull? The study lists only commit and history. Push needs a sign-in, and Pull can bring conflicts, which need a screen of their own. I would leave both out at first.' },
+
+{ area: 'Changes', name: 'History of a file', what: 'File, History of This File, the panel that exists today. Its saved versions and the file\'s commits stand in one list, the newest first.',
+  html: win({ title: 'railroad.bm - civil-war-strategy', menu: 'File',
+    center: tabs(['cws.bas', 'railroad.bm'], 'railroad.bm') + code([...HEAD, ...RAIL]),
+    right: ptabs(['Help', 'History', 'Settings'], 'History') + `<div class="body" style="padding:6px;flex:none">
+      <div class="row muted">${ck(1, 'Saved versions')} ${ck(1, 'Commits')} ${n(1)}</div>
+      <div class="row">2026-12-29 10:42 <span class="muted">saved</span></div><div class="row">2026-12-29 10:15 <span class="muted">saved</span></div>
+      <div class="row on">2026-12-01 <span class="grow">Replace hand-written clamps with shared helpers</span></div>
+      <div class="row">2026-11-29 <span class="grow">Name one-letter locals for what they hold</span></div>
+      <div class="row">2026-11-28 <span class="grow">Double the screen and bring back F1 help</span></div>
+      <div class="row">2026-11-25 <span class="grow">Count a city's roads in one function</span></div>
+      <div class="row">2026-11-16 <span class="grow">Add tuning knobs, autoplay, and fix computer…</span></div></div>
+      <div class="body" style="border-top:1px solid var(--line);padding:8px 10px"><b>Replace hand-written clamps with shared helpers</b> ${n(2)}<br><span class="muted">40a6590, 2026-12-01</span>
+      <div style="margin:8px 0"><span class="btn small">Restore</span> <span class="btn small">Everything in This Commit</span> ${n(3)}</div>
+      <span class="muted">Red: only in this version. Green: only in the editor.</span>
+      <div class="code" style="font-size:12px;margin:4px -10px">${[['del', '- 74  …max_capacity \\ rail_least_divisor, max_capacity)'], ['add', '+ 74  …kept_between(capacity, 0, max_capacity)']].map(([c, t]) => `<div class="${c}">  ${esc(t)}</div>`).join('')}</div></div>`,
+    status: '<span class="ok">OK</span>' }),
+  notes: ['One place for "what was this before?". Without Git the panel looks as it does today, with no boxes.',
+    'The commit\'s message, and what differs between it and the text in the editor.',
+    'Restore puts that version in the editor, as today. The other button opens all files of the commit, as in the drawing before this one.'],
+  decide: '' },
+
+{ area: 'Changes', name: 'Without Git', what: 'What the Changes tab says when it has nothing to list. The local history works in all three cases.',
+  html: `<div class="states three">${[
+    ['Git is not installed', `<p>Changes needs Git, a free program that keeps every version of a project.</p><p>Without it, the IDE still keeps the versions you save of each file.</p><p><span class="btn">History of This File</span></p><p><span class="link">Where to get Git</span></p>`],
+    ['The folder is not kept by Git', `<p>Git does not keep this folder yet.</p><p>Start, and you can commit the program as it is now, and see later what changed.</p><p><span class="btn go">Start Keeping Changes</span></p><p class="muted">Makes a hidden folder <code>.git</code> here, and a <code>.gitignore</code> that leaves out built programs. Nothing is sent anywhere.</p>`],
+    ['Nothing changed', `<div class="row muted">On modules-trial</div><p>Nothing changed since the last commit.</p><p class="muted">569e8a3<br>Say in the help that end conditions decide the winner</p>`],
+  ].map(([h, body]) => `<div><h3>${h}</h3><div class="win">${ptabs(['Files', 'SUBs', 'Changes'], 'Changes')}<div class="body" style="padding:4px 14px">${body}</div></div></div>`).join('')}</div>`,
+  notes: ['The Changes tab is hidden until it is chosen in the View menu, so a person who does not use Git never meets it.',
+    'Start Keeping Changes makes no commit. The first one is the user\'s, with every file ticked.'],
+  decide: 'Should the installer bring Git with it? As drawn it does not: the IDE uses the Git that is there.' },
+
+{ area: 'Files', name: 'The panel', what: 'Ctrl+Shift+E. The tree that exists today, and what it does not show yet: what kind of file each is, which ones have errors, unsaved text or changes, and what a build made.',
+  html: win({ title: 'railroad.bm - civil-war-strategy',
+    left: ptabs(LEFT, 'Files') + filesHead('Find a file', n(1)) + `<div class="body" style="padding:2px 4px">
+      ${node(0, '›', 'ai')}${node(0, '›', 'build', 'made by Run', 'muted')}${node(0, '›', 'commands')}${node(0, '›', 'docs', '', '', DOT)}${node(0, '⌄', 'graphics')}${node(1, PIC, 'FACE1.PNG')}${node(1, PIC, 'MTN.PNG')}
+      ${node(0, '⌄', 'rules', '', '', '<span class="err">1</span> ' + DOT)}${node(1, '›', 'army')}${node(1, BAS, 'army.bm')}${node(1, BAS, 'battle.bm', '', '', '●')}
+      ${node(1, BAS, '<b>railroad.bm</b>', '', 'on', `${n(2)} <span class="err">1</span> ${DOT}`)}
+      ${node(0, '⌄', 'tests', '', '', DOT)}${node(1, TST, 'rules_test.bas', '', '', DOT)}
+      ${node(0, RUNS, 'cws.bas', 'main program ' + n(3))}${node(0, BAS, 'cws.bi')}${node(0, TXT, 'notes.txt', '', '', '<span class="ok">new</span>')}${node(0, TXT, 'qb64rust.toml')}</div>`,
+    center: tabs(['cws.bas', '● battle.bm', 'railroad.bm'], 'railroad.bm') + code([...HEAD, ...RAIL.slice(0, 10), [74, '    railroad_capacity = kept_between(capacity, 0, max_capacity', 'bad'], RAIL[11]]),
+    status: '<span class="err">Line 74: a ) is missing</span>' }),
+  notes: ['Type to find a file by part of its name (drawing 12). Above it: New File, New Folder, close every folder, and only the program\'s files.',
+    'At the right of a row: a red number is errors, <b>●</b> is unsaved text, a small blue dot is changed since the last commit. A folder sums up what is inside it. Without Git there are no blue dots.',
+    'The program that Run starts has its own mark. The other marks tell BASIC, tests, pictures and text apart. The folder a build writes is gray.'],
+  decide: 'Are these the marks you want? I would keep all three at the right: each answers "where do I have to go?" without opening a file.' },
+
+{ area: 'Files', name: 'Make, rename, delete', what: 'A right-click on a row, or its key. Today the panel can only open a file, show it in the Explorer and search a folder. In this drawing <code>rules\\army.bm</code> gets a new name, and the IDE offers to mend the program.',
+  html: win({ title: 'cws.bas - civil-war-strategy',
+    over: `<div class="pop" style="left:120px;top:352px;width:270px"><div>Open <span class="muted">Enter</span></div><hr><div>New File…</div><div>New Folder…</div><hr>
+      <div class="on">Rename… <span class="muted">F2</span></div><div>Duplicate</div><div>Move to the Recycle Bin… ${n(3)}<span class="muted">Del</span></div><hr>
+      <div>History of This File</div><div>Copy the Path</div><div>Show in Explorer</div></div>`,
+    left: ptabs(LEFT, 'Files') + filesHead('Find a file', '') + `<div class="body" style="padding:2px 4px">
+      ${node(0, '›', 'ai')}${node(0, '›', 'commands')}${node(0, '⌄', 'rules')}${node(1, '›', 'army')}
+      ${node(1, BAS, '<span class="in" style="min-width:140px;padding:0 6px">army_rules.bm</span>', n(1), 'on')}</div>`,
+    center: tabs(['cws.bas', 'army_rules.bm'], 'cws.bas') + `<div class="ask"><b>2 files include army.bm by its old name.</b> ${n(2)}<br>
+      <code>cws.bas</code>, line 208, and <code>tests\\rules_test.bas</code>, line 4661. Until they change, neither builds.<br>
+      <span style="display:inline-block;margin-top:8px"><span class="btn go">Change Both Lines</span> <span class="btn">Leave Them</span> <span class="btn">Undo the Rename</span></span></div>`
+      + code([[206, 'END SUB'], [207, ''], [208, "' $INCLUDE: 'rules/army.bm'", 'bad'], [209, "' $INCLUDE: 'rules/army/combine.bm'"], [210, "' $INCLUDE: 'rules/army/leaders.bm'"], [211, "' $INCLUDE: 'rules/army/recruit.bm'"], [212, "' $INCLUDE: 'rules/army/supply.bm'"], [213, "' $INCLUDE: 'rules/city.bm'"]]),
+    status: '<span class="err">cws.bas, line 208: the included file was not found</span>' }),
+  notes: ['The name is typed in the tree. A new file gets its row and its name the same way, in the folder that was clicked. A new <code>.bm</code> file asks whether <code>cws.bas</code> should include it.',
+    'The lines change as Rename changes a SUB: the files open, unsaved, and one Undo takes each back. Dragging a file to another folder asks the same.',
+    'Move to the Recycle Bin asks first, and says which files include the one that goes. The IDE never deletes a file for good.'],
+  decide: 'Dragging a file to another folder: worth having, or a way to move files by accident? I would have it, since the question shows the move and can undo it.' },
+
+{ area: 'Files', name: 'Find and narrow', what: 'The same panel in four other states. Civil War Strategy has 63 BASIC files, and four of them are called <code>army.bm</code>.',
+  html: `<div class="states" style="grid-template-columns:repeat(4,1fr)">${[
+    ['A name typed', filesHead('army<span style="border-left:1px solid"></span>', '', 1), `${node(0, BAS, '<b>army</b>.bm', 'ai', 'on')}${node(0, BAS, '<b>army</b>.bm', 'commands')}${node(0, BAS, '<b>army</b>.bm', 'rules')}${node(0, BAS, '<b>army</b>.bm', 'ui')}<p class="muted" style="padding:0 8px">Enter opens the chosen one. Esc brings the tree back.</p>`],
+    ['Only the program\'s files', filesHead('Find a file', '', 0, 1), `${node(0, RUNS, 'cws.bas', 'includes, in order:')}${node(1, BAS, 'cws.bi')}${node(1, BAS, 'army.bm', 'rules')}${node(1, BAS, 'combine.bm', 'rules\\army')}${node(1, BAS, 'leaders.bm', 'rules\\army')}${node(1, BAS, 'recruit.bm', 'rules\\army')}${node(1, BAS, 'supply.bm', 'rules\\army')}${node(1, BAS, 'city.bm', 'rules')}`],
+    ['A picture chosen', filesHead('Find a file', ''), `${node(0, '⌄', 'graphics')}${node(1, PIC, 'FACE1.PNG')}${node(1, PIC, 'MTN.PNG', '', 'on')}${node(1, TXT, 'TERMINUS-OFL.TXT')}<div style="border-top:1px solid var(--line);margin-top:8px;padding:8px;text-align:center"><svg width="90" height="56" viewBox="0 0 90 56"><path d="M4 52 30 10 46 34 58 20 86 52Z" fill="#8a6d3b"/><path d="M30 10 38 22 30 26 23 21Z" fill="#fff"/></svg><br><span class="muted">MTN.PNG</span></div>`],
+    ['No folder yet', '', `<p style="padding:0 8px">There is no folder yet.</p><p style="padding:0 8px"><span class="btn">Open Folder…</span></p><p class="muted" style="padding:8px 8px 0">Recent folders</p>${node(0, '', 'civil-war-strategy')}${node(0, '', 'world-war-2')}`],
+  ].map(([h, head, body]) => `<div><h3>${h}</h3><div class="win" style="height:360px">${ptabs(['Files', 'SUBs'], 'Files')}${head}<div class="body" style="padding:4px">${body}</div></div></div>`).join('')}</div>`,
+  notes: ['The box searches names. Find in Files (Ctrl+Shift+F) searches what is in the files.',
+    'Only the program\'s files is the ▶ button, and stays pressed. It hides documents, pictures and other programs, and lists the files in the order the compiler reads them.',
+    'A click on a picture shows it under the tree. The picture here is a stand-in, not the game\'s own.',
+    'With no folder, the last ones are one click away.'],
+  decide: 'Is the program-only list useful to you, or is the tree enough? It is the least certain part of these three drawings.' },
+];
+
+// ----------------------------------------------------------------- the page
+const nav = document.getElementById('nav'), main = document.getElementById('main');
+const buttons = [];
+for (const area of ['Files', 'Changes', 'Testing', 'Projects']) {
+  const group = document.createElement('div');
+  group.innerHTML = `<b>${area}</b>`;
+  SCREENS.forEach((s, i) => {
+    if (s.area !== area) return;
+    const button = document.createElement('button');
+    button.textContent = `${i + 1}. ${s.name}`;
+    button.onclick = () => { location.hash = i + 1; };
+    buttons[i] = button;
+    group.append(button);
+  });
+  nav.append(group);
+}
+main.innerHTML = SCREENS.map((s, i) => `<section><h2>${i + 1}. ${s.area}: ${s.name}</h2><p class="what">${s.what}</p>${s.html}
+  <ol class="notes">${s.notes.map((text, j) => `<li>${/class="n"/.test(s.html) ? n(j + 1) : '<b class="n" style="background:none">•</b>'}${text}</li>`).join('')}</ol>
+  ${s.decide ? `<p class="decide"><b>To decide:</b> ${s.decide}</p>` : ''}</section>`).join('');
+function show() {
+  const at = Math.max(0, Math.min(SCREENS.length, parseInt(location.hash.slice(1), 10) || 10) - 1);
+  [...main.children].forEach((s, i) => s.classList.toggle('on', i === at));
+  buttons.forEach((b, i) => b.classList.toggle('on', i === at));
+}
+const themes = [...document.querySelectorAll('.themes button')];
+function paint(name) {
+  document.body.className = name;
+  themes.forEach(b => b.classList.toggle('on', b.dataset.c === name));
+}
+themes.forEach(b => { b.onclick = () => paint(b.dataset.c); });
+paint(new URLSearchParams(location.search).get('colors') || '');
+addEventListener('hashchange', show);
+show();
+</script>
+</body>
+</html>

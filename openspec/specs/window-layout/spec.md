@@ -74,7 +74,8 @@ the debugger.
 
 #### Scenario: The first start
 - **WHEN** the IDE starts
-- **THEN** only the menu bar, the toolbar, the code and the status line are shown, and no panel is open
+- **THEN** the menu bar, the toolbar, the left panel on its Files tab, the code and the status line are shown, and the
+  other two panels are closed
 
 #### Scenario: Help and Problems together
 - **WHEN** a build has failed and the user presses F1 on `PRINT`
@@ -94,8 +95,18 @@ the debugger.
 
 ### Requirement: A panel opens when it is used
 
-A panel SHALL open when one of its tabs is first given something to show or is chosen in the View menu. It SHALL
-not open on its own for any other reason. A build's text alone SHALL not open Output; a program's console SHALL.
+The left panel SHALL be open on its Files tab at a start, unless it was closed when the IDE was last closed. A panel
+SHALL also open when one of its tabs is first given something to show or is chosen in the View menu. It SHALL not open on
+its own for any other reason. A build's text alone SHALL not open Output; a program's console SHALL. A left panel that
+only the debugger opened SHALL count as closed.
+
+#### Scenario: The files are there at a start
+- **WHEN** the IDE starts with `cws.bas` of the last session in front
+- **THEN** the left panel shows the folder of `cws.bas`, and the keys go to the code
+
+#### Scenario: A closed Files panel stays closed
+- **WHEN** the user closes the left panel, closes the IDE and starts it again
+- **THEN** the left panel is closed, until the user opens it
 
 #### Scenario: A failed build opens Problems
 - **WHEN** no panel is open and a build fails
@@ -128,8 +139,7 @@ focus to the code. Closing a panel SHALL change nothing in the others or in the 
 
 ### Requirement: A panel keeps its size
 
-A panel resized by the user SHALL open at that size again the next time it opens, after a restart of the IDE too. A
-start SHALL not open a panel.
+A panel resized by the user SHALL open at that size again the next time it opens, after a restart of the IDE too.
 
 #### Scenario: Help reopened
 - **WHEN** the user widens the Help panel, closes it and presses F1 again
@@ -137,7 +147,7 @@ start SHALL not open a panel.
 
 #### Scenario: After a restart
 - **WHEN** the user widens the Help panel, closes the IDE, starts it again and presses F1
-- **THEN** no panel was open at the start, and Help opens at the width the user gave it
+- **THEN** Help was closed at the start, and opens at the width the user gave it
 
 ### Requirement: The Search menu finds and goes to places
 

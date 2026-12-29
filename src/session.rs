@@ -103,6 +103,8 @@ pub struct State {
     pub window: Option<WindowPlace>,
     /// The sizes of the left, right and bottom panel, for those the user has opened.
     pub panels: [Option<f32>; 3],
+    /// Whether the left panel was closed. It is open at a start otherwise.
+    pub left_closed: bool,
     /// The folder the user opened.
     pub folder: Option<PathBuf>,
 }
@@ -144,6 +146,7 @@ impl State {
             closed: list(&value, "closed", &mut lost),
             window: part(&value, "window", &mut lost),
             panels: part(&value, "panels", &mut lost),
+            left_closed: part(&value, "left_closed", &mut lost),
             folder: part(&value, "folder", &mut lost),
         };
         Ok((state, lost))
@@ -163,6 +166,8 @@ pub struct Restored {
     pub window: Option<WindowPlace>,
     /// The panels' sizes.
     pub panels: [Option<f32>; 3],
+    /// Whether the left panel stays closed.
+    pub left_closed: bool,
     /// The folder the user had opened.
     pub folder: Option<PathBuf>,
     /// What could not be read, as sentences for the status line.
@@ -284,6 +289,7 @@ impl Session {
                     restored.closed = state.closed;
                     restored.window = state.window;
                     restored.panels = state.panels;
+                    restored.left_closed = state.left_closed;
                     restored.folder = state.folder;
                     restored.tabs = state
                         .tabs

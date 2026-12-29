@@ -125,9 +125,7 @@ fn come_back(fixture: &Fixture, cx: &mut TestAppContext) {
 fn a_program_of_several_folders_is_shown_as_a_tree(cx: &mut TestAppContext) {
     let fixture = open_program(cx);
     open_file(&fixture, cx, "cws/cws.bas");
-    assert!(!has(&fixture, cx, "left-panel"), "opening a file opens no panel");
-    show_files(&fixture, cx);
-    assert_eq!(fixture.label(cx, "left-panel"), "Files");
+    assert_eq!(fixture.label(cx, "left-panel"), "Files", "it is open from the start");
     assert_eq!(folder(&fixture, cx), "cws");
     assert_eq!(
         rows(&fixture, cx),
@@ -271,7 +269,22 @@ fn no_menu_is_too_long_to_show_whole(_: &mut TestAppContext) {
 fn no_folder_chosen_changes_nothing(cx: &mut TestAppContext) {
     let fixture = open_program(cx);
     fixture.choose(cx, "File", "Open Folder…");
+    assert!(has(&fixture, cx, "no-folder"));
+}
+
+/// A start opens the panel, unless it was closed when the IDE was.
+#[gpui_kit::test]
+fn a_closed_panel_stays_closed_at_the_next_start(cx: &mut TestAppContext) {
+    let fixture = open_program(cx);
+    open_file(&fixture, cx, "cws/cws.bas");
+    fixture.with(cx, |window, cx| window.click("close-left", cx));
+    let fixture = fixture.restart(cx);
     assert!(!has(&fixture, cx, "left-panel"));
+    // Another tab of the panel does not come back in its place.
+    fixture.press(cx, &ctrl_shift("o"));
+    let fixture = fixture.restart(cx);
+    assert_eq!(fixture.label(cx, "left-panel"), "Files");
+    assert_eq!(folder(&fixture, cx), "cws");
 }
 
 #[gpui_kit::test]
@@ -376,6 +389,8 @@ fn a_file_opens_from_the_keyboard(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_file_in_front_is_marked_where_it_is(cx: &mut TestAppContext) {
     let fixture = open_program(cx);
+    // Closed at first, so that no folder is opened for a file that was in front before.
+    fixture.with(cx, |window, cx| window.click("close-left", cx));
     open_file(&fixture, cx, "cws/cws.bas");
     open_file(&fixture, cx, "cws/commands/army.bm");
     fixture.press(cx, "ctrl-tab");

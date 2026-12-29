@@ -146,7 +146,7 @@ fn the_key_searches_the_folder_for_the_selected_text(cx: &mut TestAppContext) {
             "cws.bas, line 2: Supply = 2".into(),
         ]
     );
-    assert!(!has(&fixture, cx, "left-panel"), "a search opens no other panel");
+    assert!(!has(&fixture, cx, "help-panel"), "a search opens no other panel");
 }
 
 #[gpui_kit::test]

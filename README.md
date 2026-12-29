@@ -46,8 +46,9 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 - **Expand Selection** (Shift+Alt+Right) selects the word, the expression, the statement and the block around the
   cursor, one step at each press. **Shrink Selection** (Shift+Alt+Left) takes a step back. They need `qb64rust`
   0.11.0 or later.
-- **The Files panel** (Ctrl+Shift+E) shows the folder of the program in front as a tree, and a click opens a file. File,
-  Open Folder shows another folder until Close Folder. A right-click on a row shows it in the Explorer.
+- **The Files panel** (Ctrl+Shift+E) shows the folder of the program in front as a tree, and a click opens a file. It is
+  open at the start, unless you closed it. File, Open Folder shows another folder until Close Folder. A right-click on a
+  row shows it in the Explorer.
 - **Find in Files** (Ctrl+Shift+F) looks for a text in that folder and in the open files, with their unsaved changes.
   Match Case and Whole Word narrow it. A click on a line of the Find Results tab goes there. A right-click on a folder in
   the Files panel searches that folder alone. Left out are hidden files, files that are not text or are over 4 MB, and what

@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The QB64Rust IDE beside VS Code: ten comparisons (study 03)</title>
+<style>
+  :root {
+    --page: #e9ebef; --ink: #1c2430; --dim: #566173; --note: #3a4350;
+    --win: #ffffff; --bar: #f4f4f4; --line: #e2e2e2; --text: #111111; --muted: #6d6d6d;
+    --primary: #171717; --primary-ink: #ffffff; --sel: #eef6ff; --pick: #d4d4d4; --field: #d4d4d4;
+    --ok: #157347; --err: #c81e1e; --stop: #eedead; --add: #dcf5e3; --del: #fde3e3; --bg-chg: #2f7fe0;
+    --kw: #0433ff; --fn: #795e26; --ty: #1f6f87; --str: #036a07; --num: #a31515; --com: #667078; --link: #0b57d0;
+  }
+  body.dark {
+    --win: #0a0a0a; --bar: #171717; --line: #2a2a2a; --text: #fafafa; --muted: #a1a1a1;
+    --primary: #fafafa; --primary-ink: #111; --sel: #14263c; --pick: #333333; --field: #3a3a3a;
+    --ok: #5fd08c; --err: #ff7b72; --stop: #55491d; --add: #12351f; --del: #451b1b;
+    --kw: #6cb0f0; --fn: #dcdcaa; --ty: #4ec9b0; --str: #a5d68a; --num: #f0a27a; --com: #949ca6; --link: #8ab8ff;
+  }
+  body.blue {
+    --win: #0000aa; --bar: #000080; --line: #5c5ce0; --text: #ffffff; --muted: #c8c8f4;
+    --primary: #ffffff; --primary-ink: #0000aa; --sel: #3333c4; --pick: #3333c4; --field: #8c8cf0;
+    --ok: #7dffa0; --err: #ff9c9c; --stop: #7a4a00; --add: #006050; --del: #7a1050; --bg-chg: #55ffff;
+    --kw: #ffffff; --fn: #ffff55; --ty: #55ffff; --str: #ffff55; --num: #55ffff; --com: #c8c8f4; --link: #ffff55;
+  }
+  /* VS Code's own colors: light_modern.json and dark_modern.json of microsoft/vscode. */
+  .vs { --win: #ffffff; --bar: #f8f8f8; --line: #e5e5e5; --text: #3b3b3b; --muted: #6e7681; --accent: #005fb8;
+    --pick: #e8e8e8; --field: #cecece; --input: #ffffff; --badge: #cccccc; --badge-ink: #3b3b3b; --focus: #005fb8;
+    --focus-ink: #fff; --err: #b01011; --git: #895503; --new: #587c0c; --ok: #388a34; --hit: #f3c9a4;
+    --kw: #0000ff; --fn: #795e26; --ty: #267f99; --str: #a31515; --num: #098658; --com: #008000; }
+  body.dark .vs, body.blue .vs { --win: #1f1f1f; --bar: #181818; --line: #2b2b2b; --text: #cccccc; --muted: #8b8b8b; --accent: #0078d4;
+    --pick: #37373d; --field: #3c3c3c; --input: #313131; --badge: #616161; --badge-ink: #f8f8f8; --focus: #04395e;
+    --err: #f88070; --git: #e2c08d; --new: #73c991; --ok: #73c991; --hit: #623315;
+    --kw: #569cd6; --fn: #dcdcaa; --ty: #4ec9b0; --str: #ce9178; --num: #b5cea8; --com: #6a9955; }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  header, main { max-width: 1720px; margin: 0 auto; padding: 0 22px; }
+  header { padding-top: 18px; }
+  h1 { font-size: 21px; margin: 0 0 4px; }
+  header p { margin: 0 0 10px; color: var(--note); max-width: 1000px; }
+  nav { position: sticky; top: 0; z-index: 9; background: var(--page); border-bottom: 1px solid #c3c9d3; }
+  nav div { max-width: 1720px; margin: 0 auto; padding: 6px 18px; display: flex; flex-wrap: wrap; }
+  nav a { color: var(--dim); text-decoration: none; padding: 3px 8px; font-size: 13px; }
+  nav a:hover { color: var(--ink); text-decoration: underline; }
+  .themes { float: right; font-size: 12px; color: var(--dim); margin: 4px 0 0 20px; }
+  .themes button { font: inherit; border: 1px solid #b9c0cc; background: #fff; border-radius: 4px; padding: 2px 9px;
+    margin-left: 4px; cursor: pointer; color: #1c2430; }
+  .themes button.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  section { padding: 22px 0 8px; scroll-margin-top: 40px; }
+  h2 { font-size: 18px; margin: 0 0 10px; }
+  .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 1050px) { .trio { grid-template-columns: minmax(0, 620px); } }
+  figure { margin: 0; }
+  .who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .who b { font-size: 14px; } .who span { font-size: 12px; color: var(--dim); }
+  figcaption { margin-top: 8px; color: var(--note); font-size: 13.5px; }
+  .pick { margin: 12px 0 0; padding: 9px 14px; background: #fff; border: 1px solid #c3c9d3; border-radius: 6px; color: var(--note); }
+  .pick b { color: var(--ink); }
+
+  /* A cut-out of a window: ours, and VS Code's (.vs). */
+  .cut { position: relative; border: 1px solid #9aa3b2; border-radius: 7px; overflow: hidden; background: var(--win);
+    color: var(--text); font-size: 12.5px; line-height: 1.45; display: flex; flex-direction: column; box-shadow: 0 5px 16px #0002; }
+  .mid { flex: 1; display: flex; min-height: 0; }
+  .left { flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .bottom { border-top: 1px solid var(--line); flex: none; overflow: hidden; }
+  .bars { flex: none; }
+  .bars div { display: flex; align-items: center; border-bottom: 1px solid var(--line); padding: 0 6px; white-space: nowrap; overflow: hidden; }
+  .bars .m { height: 25px; gap: 13px; padding-left: 10px; } .bars .tb { height: 37px; gap: 5px; }
+  .btn { display: inline-block; padding: 3px 9px; border: 1px solid var(--field); border-radius: 5px; white-space: nowrap; }
+  .btn.go { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+  .btn.flat { border-color: transparent; padding: 3px 6px; } .btn.small { padding: 0 6px; font-size: 11.5px; }
+  .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .muted { color: var(--muted); }
+  .ok { color: var(--ok); } .err { color: var(--err); }
+  .ptabs { display: flex; align-items: center; height: 29px; padding: 0 6px; border-bottom: 1px solid var(--line); flex: none; }
+  .ptabs span { padding: 3px 8px; background: var(--bar); white-space: nowrap; }
+  .ptabs span.on { background: var(--win); border: 1px solid var(--line); border-bottom: 0; }
+  .ptabs i { margin-left: auto; font-style: normal; color: var(--muted); }
+  .tabs { display: flex; height: 27px; background: var(--bar); border-bottom: 1px solid var(--line); flex: none; overflow: hidden; }
+  .tabs span { padding: 3px 9px; border-right: 1px solid var(--line); white-space: nowrap; }
+  .tabs span.on { background: var(--win); } .tabs span::after { content: "✕"; font-size: 9px; margin-left: 8px; color: var(--muted); }
+  .status { height: 25px; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 10px; flex: none; white-space: nowrap; }
+  .code { flex: 1; overflow: hidden; font: 12px/19px Consolas, "Cascadia Mono", monospace; white-space: pre; padding: 4px 0; }
+  .code .l { display: flex; height: 19px; }
+  .code .g { flex: none; width: 18px; text-align: center; font-size: 11px; }
+  .code .no { flex: none; width: 25px; text-align: right; color: var(--muted); }
+  .code .b { flex: none; width: 3px; margin: 0 8px 0 5px; }
+  .code .b.chg { background: var(--bg-chg); }
+  .code .bad { background: var(--del); }
+  .code .wavy > span:nth-child(4) { text-decoration: underline wavy var(--err) 1px; }
+  .code .late { position: sticky; right: 4px; flex: none; margin-left: 14px; background: inherit; }
+  .stuck { background: var(--win); border-bottom: 1px solid var(--line); box-shadow: 0 3px 5px #0002; position: relative; }
+  .k { color: var(--kw); } .f { color: var(--fn); } .s { color: var(--str); } .d { color: var(--num); } .c { color: var(--com); }
+  .t { color: var(--ty); }
+  .rows { padding: 4px; overflow: hidden; }
+  .row { display: flex; gap: 6px; padding: 2px 6px; white-space: nowrap; align-items: center; min-height: 23px; border-radius: 4px; }
+  .row.on { background: var(--sel); } .row.on > .name { font-weight: 700; }
+  .in { border: 1px solid var(--field); border-radius: 5px; padding: 2px 7px; display: inline-block; }
+  .ck { width: 14px; height: 14px; border: 1px solid var(--muted); border-radius: 3px; flex: none; text-align: center;
+    font-size: 10px; line-height: 12px; }
+  .ck.y { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+  .dot { color: var(--link); font-weight: 700; }
+  .red { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #d02424; vertical-align: -1px; }
+  .pop { position: absolute; background: var(--win); border: 1px solid var(--field); border-radius: 6px; box-shadow: 0 6px 18px #0004;
+    padding: 4px; z-index: 2; }
+  .pop > div { padding: 2px 9px; display: flex; gap: 18px; border-radius: 4px; white-space: nowrap; }
+  .pop > div.on { background: var(--pick); }
+  .pop > div .muted { margin-left: auto; } .pop hr { border: 0; border-top: 1px solid var(--line); margin: 3px 0; }
+  .ask { background: var(--bar); border-bottom: 1px solid var(--line); padding: 8px 11px; }
+  .ask p { margin: 7px 0 0; }
+  .zone { background: var(--bar); border: solid var(--line); border-width: 1px 0; padding: 8px 11px; font: 12.5px/1.7 "Segoe UI", sans-serif; white-space: normal; }
+  .msg { border: 1px solid var(--field); border-radius: 5px; padding: 4px 8px; margin: 4px; }
+
+  /* VS Code's parts. */
+  .vs .title { height: 31px; background: var(--bar); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 9px;
+    padding: 0 9px; flex: none; white-space: nowrap; }
+  .vs .center-box { flex: 1; max-width: 210px; margin: 0 auto; border: 1px solid var(--field); border-radius: 5px; text-align: center; color: var(--muted); font-size: 11.5px; }
+  .vs .act { width: 38px; background: var(--bar); border-right: 1px solid var(--line); flex: none; }
+  .vs .act div { height: 38px; display: flex; align-items: center; justify-content: center; position: relative; color: var(--muted); border-left: 2px solid transparent; }
+  .vs .act div.on { color: var(--text); border-left-color: var(--accent); }
+  .vs .act svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .vs .act em { position: absolute; right: 3px; bottom: 4px; background: var(--accent); color: #fff; border-radius: 9px; font: 9px/14px "Segoe UI"; min-width: 14px; text-align: center; }
+  .vs .left { background: var(--bar); }
+  .vs h5 { margin: 0; font: 11px/30px "Segoe UI"; padding: 0 10px; display: flex; } .vs h5 i { margin-left: auto; font-style: normal; }
+  .vs h6 { margin: 0; font: 700 11px/23px "Segoe UI"; padding: 0 5px; border-top: 1px solid var(--line); white-space: nowrap; display: flex; }
+  .vs h6 i { margin-left: auto; font-style: normal; font-weight: 400; letter-spacing: 3px; }
+  .vs .row { border-radius: 0; min-height: 21px; padding-top: 0; padding-bottom: 0; } .vs .row.on { background: var(--pick); }
+  .vs .row.on > .name { font-weight: 400; }
+  .vs .rows { padding: 0; }
+  .vs .tabs { height: 31px; } .vs .tabs span { padding: 6px 10px; border-top: 1px solid transparent; color: var(--muted); }
+  .vs .tabs span.on { border-top-color: var(--accent); color: var(--text); }
+  .vs .tabs span.dirty::after { content: "●"; }
+  .vs .crumbs { padding: 1px 12px; color: var(--muted); font-size: 11.5px; flex: none; white-space: nowrap; overflow: hidden; }
+  .vs .status { height: 22px; background: var(--bar); font-size: 11.5px; gap: 12px; }
+  .vs .git { color: var(--git); } .vs .new { color: var(--new); }
+  .vs .count { background: var(--badge); color: var(--badge-ink); border-radius: 9px; font-size: 10px; line-height: 15px; min-width: 16px; text-align: center; padding: 0 4px; }
+  .vs .field { background: var(--input); border: 1px solid var(--field); padding: 2px 7px; border-radius: 2px; }
+  .vs .field.at { border-color: var(--accent); }
+  .vs .big { background: var(--accent); color: #fff; border-radius: 2px; text-align: center; padding: 3px; display: flex; }
+  .vs .pop { border-radius: 5px; } .vs .pop > div.on { background: var(--focus); color: var(--focus-ink); }
+  .vs .pop > div.on .muted { color: inherit; }
+  .vs mark { background: var(--hit); color: inherit; }
+  .vs .zone { background: var(--win); border-color: var(--accent); display: flex; gap: 8px; }
+  .vs .flag { background: #e34b4b; color: #fff; font: 11px/16px "Segoe UI"; padding: 1px 7px; margin-left: 12px; align-self: center; border-radius: 2px; position: sticky; right: 4px; flex: none; }
+  .vs .watermark { flex: 1; display: grid; place-content: center; color: var(--muted); font-size: 12px; line-height: 2.1; }
+  kbd { font: 11px Consolas, monospace; border: 1px solid var(--field); border-radius: 3px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="themes">Colors:
+    <button data-c="">Light</button><button data-c="dark">Dark</button><button data-c="blue">Classic blue</button>
+  </div>
+  <h1>Ours, my suggestion, and VS Code</h1>
+  <p>Ten comparisons for <code>03-other-ides-ui.md</code>, drawn by Claude on 2026-12-29. Each picture is a part of a window, not all of it. The line
+  above a left-hand picture says whether that is <b>built</b>, <b>planned</b> or <b>not planned</b>. The VS Code pictures are redrawn from the
+  screenshots and text of its documentation, with the colors of its default themes. They assume an extension that
+  knows BASIC. The program is Civil War Strategy; the edit in <code>railroad.bm</code> is made up.</p>
+</header>
+<nav><div id="nav"></div></nav>
+<main id="main"></main>
+
+<script>
+// ---------------------------------------------------------------- helpers
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const WORDS = new RegExp([
+  /('.*$)/, /("[^"]*")/, /\b(SUB|FUNCTION|END|IF|THEN|ELSE|DIM|AS|EXIT|CALL|PRINT|FOR|TO|NEXT|AND|NOT|INPUT)\b/,
+  /\b(INTEGER|SINGLE|LONG)\b/, /\b(Assert\w+|railroad_capacity|kept_between|event_find|Test\w+)\b/, /\b(\d+)\b/,
+].map(r => r.source).join('|'), 'g');
+const color = s => esc(s).replace(WORDS, (all, c, str, k, t, f) =>
+  `<span class="${c ? 'c' : str ? 's' : k ? 'k' : t ? 't' : f ? 'f' : 'd'}">${all}</span>`);
+/** One line of code. `o`: `g` stands left of the number, `chg` marks a changed line, `after` stands behind the text. */
+const line = ([no, text, o = {}]) => `<div class="l ${o.cls || ''}"><span class="g">${o.g || ''}</span><span class="no">${no}</span><span class="b ${o.chg ? 'chg' : ''}"></span><span>${color(text)}</span>${o.after || ''}</div>${o.zone || ''}`;
+const code = lines => `<div class="code">${lines.map(line).join('')}</div>`;
+const tabs = (names, on) => `<div class="tabs">${names.map(x => `<span class="${x === on ? 'on' : ''} ${x.startsWith('~') ? 'dirty' : ''}">${x.replace('~', '')}</span>`).join('')}</div>`;
+
+// Ours.
+const ptabs = (names, on) => `<div class="ptabs">${names.map(x => `<span class="${x === on ? 'on' : ''}">${x}</span>`).join('')}<i>✕</i></div>`;
+const BARS = `<div class="bars"><div class="m">${['File', 'Edit', 'Search', 'View', 'Run', 'Debug', 'Help'].map(x => `<span>${x}</span>`).join('')}</div>
+  <div class="tb"><span class="btn go">Run&nbsp; F5</span><span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="btn flat">Help&nbsp; F1</span></div></div>`;
+const ours = w => `<div class="cut" style="height:${w.high || 380}px">${w.bars || ''}${w.over || ''}<div class="mid">
+  ${w.left ? `<div class="left" style="width:${w.wide || 215}px">${w.left}</div>` : ''}<div class="center">${w.center || ''}${w.bottom ? `<div class="bottom" style="height:${w.low || 150}px">${w.bottom}</div>` : ''}</div></div>
+  ${w.status ? `<div class="status">${w.status}</div>` : ''}</div>`;
+const LEFT = ['Files', 'SUBs', 'Breakpoints'];
+const node = (depth, sign, name, note = '', cls = '', right = '') => `<div class="row ${cls}" style="padding-left:${6 + depth * 16}px"><span class="muted" style="width:10px;flex:none">${sign}</span><span class="name">${name}</span><span class="muted grow">${note}</span><span>${right}</span></div>`;
+const rows = (...all) => `<div class="rows">${all.join('')}</div>`;
+const head = (text = 'Find a file', typed) => `<div style="padding:6px 8px 2px"><div style="display:flex;gap:3px;margin-bottom:5px"><b class="grow">civil-war-strategy</b><span class="btn small">+ File</span><span class="btn small">⊟</span></div>
+  <div class="in ${typed ? '' : 'muted'}" style="display:block">${text}</div></div>`;
+const plainHead = '<div class="row muted" style="padding:5px 10px 0">civil-war-strategy</div>';
+const DOT = '<span class="dot">•</span>', RUNS = '<span class="err">▶</span>', caret = '<span style="border-left:1px solid"></span>';
+const one = '<span class="err">1</span>';
+
+// VS Code's.
+const ICONS = {
+  files: '<path d="M9 3h7l4 4v10H9z M9 7H4v14h11v-4"/>', search: '<circle cx="14" cy="10" r="6"/><path d="M10 14l-6 6"/>',
+  scm: '<circle cx="7" cy="5" r="2.4"/><circle cx="7" cy="19" r="2.4"/><circle cx="17" cy="9" r="2.4"/><path d="M7 7.5v9M17 11.5c0 4-10 2-10 5"/>',
+  debug: '<path d="M9 4l11 7-11 7z"/><circle cx="7" cy="17" r="3"/>', ext: '<path d="M4 12h7v8H4zM11 12h8v8h-8zM4 4h7v8H4zM15 3h6v6h-6z"/>',
+  test: '<path d="M9 3h6M10 3v7L5 20h14l-5-10V3M7.5 15h9"/>',
+};
+const vs = w => `<div class="cut vs" style="height:${w.high || 380}px">${w.title === false ? '' : `<div class="title"><span>File</span><span>Edit</span><span>Selection</span><span>···</span><span class="center-box">⌕ civil-war-strategy</span></div>`}${w.over || ''}
+  <div class="mid">${w.view ? `<div class="act">${['files', 'search', 'scm', 'debug', 'ext', ...(w.tests ? ['test'] : [])].map(i => `<div class="${i === w.view ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICONS[i]}</svg>${(w.badge || {})[i] ? `<em>${w.badge[i]}</em>` : ''}</div>`).join('')}</div>` : ''}
+  ${w.left ? `<div class="left" style="width:${w.wide || 190}px">${w.left}</div>` : ''}<div class="center">${w.center || ''}</div></div>
+  ${w.status ? `<div class="status">${w.status}</div>` : ''}</div>`;
+const explorer = (body, foot = '<h6>› OUTLINE</h6><h6>› TIMELINE</h6>') => `<h5>EXPLORER<i>···</i></h5><h6 style="border:0">⌄ CIVIL-WAR-STRATEGY</h6><div class="rows" style="flex:1">${body}</div>${foot}`;
+const vrow = (depth, sign, name, cls = '', right = '', tone = '') => `<div class="row ${cls}" style="padding-left:${5 + depth * 12}px"><span class="muted" style="width:12px;flex:none;text-align:center">${sign || '≡'}</span><span class="name grow ${tone}">${name}</span><span class="${tone}">${right}</span></div>`;
+const crumbs = (...parts) => `<div class="crumbs">${parts.join(' › ')}</div>`;
+const VSTATUS = '<span>⎇ modules-trial</span><span>⊗ 1 ⚠ 0</span><span class="grow"></span><span>Ln 74, Col 5</span>';
+
+// ------------------------------------------------------------- the program
+const RAIL = [
+  [64, 'IF opt_realism = REALISM_OFF THEN'], [65, '    railroad_capacity = train_capacity(side)'],
+  [66, '    EXIT FUNCTION'], [67, 'END IF'], [68, 'base_cities = rail_union_cities'],
+  [69, 'IF side = SIDE_REBEL THEN'], [70, '    base_cities = rail_rebel_cities'], [71, 'END IF'],
+  [72, 'capacity = train_capacity(side) + rail_per_city * …'], [73, 'max_capacity = rail_most_times * train_capacity(side)'],
+  [74, 'railroad_capacity = kept_between(capacity, 0, max_capacity)'],
+].map(([no, text]) => [no, '    ' + text]).concat([[75, 'END FUNCTION']]);
+const HEAD = [[60, 'FUNCTION railroad_capacity (side)'], [61, '    DIM base_cities AS INTEGER'], [62, '    DIM max_capacity AS INTEGER'], [63, '    DIM capacity AS INTEGER']];
+const ALL = [...HEAD, ...RAIL];
+/** The lines from `from` to `to`, with `o` on line 74. */
+const rail = (from, to, o) => ALL.filter(l => l[0] >= from && l[0] <= to).map(l => (l[0] === 74 ? [l[0], l[1], o] : l));
+const INCLUDES = (first, o) => [[207, ''], [208, `' $INCLUDE: '${first}'`, o], [209, "' $INCLUDE: 'rules/army/combine.bm'"], [210, "' $INCLUDE: 'rules/army/leaders.bm'"], [211, "' $INCLUDE: 'rules/army/recruit.bm'"], [212, "' $INCLUDE: 'rules/army/supply.bm'"], [213, "' $INCLUDE: 'rules/city.bm'"]];
+const LOAD = [
+  [243, '        INPUT #file_num, victory_rule(1), …'], [244, '        INPUT #file_num, done_count'], [245, '        FOR entry = 1 TO done_count'],
+  [246, '            INPUT #file_num, text$'], [247, "            ' A name that EVENTS.DAT no longer has"], [248, '            row = event_find(text$)'],
+  [249, '            IF row > 0 THEN'], [250, '                event_done(row) = TRUE'], [251, '            END IF'], [252, '        NEXT entry'],
+  [253, '        IF NOT EOF(file_num) THEN'], [254, '            INPUT #file_num, saved_tuning$'],
+];
+const LOAD_SUB = [150, 'SUB load_game (slot, problem$)'];
+const TEST = (g, o) => [
+  [290, 'SUB TestTraincapacityWithRealism', { g }], [291, '    train_capacity(1) = 20'], [292, '    side_city_count(1) = 0'],
+  [293, '    limit = railroad_capacity(1)'], [296, '    AssertEqualInt 10, limit', o], [298, 'END SUB'],
+];
+const testRow = (mark, name, says, on) => `<div class="row ${on ? 'on' : ''}" style="padding-left:20px"><span class="${mark === '✓' ? 'ok' : 'err'}">${mark}</span><span>${name}</span><span class="grow err">${says}</span></div>`;
+const change = (tick, name, folder, kind, on) => `<div class="row ${on ? 'on' : ''}"><span class="ck ${tick ? 'y' : ''}">${tick ? '✓' : ''}</span><span class="name">${name}</span><span class="muted grow">${folder}</span><span class="muted">${kind}</span></div>`;
+const versions = list => list.map(([when, what, on]) => `<div class="row ${on ? 'on' : ''}"><span>${when}</span><span class="muted grow">${what}</span></div>`).join('');
+
+// ------------------------------------------------------------ the comparisons
+const TREE = o => [node(0, '›', 'ai'), node(0, '›', 'commands'), node(0, '›', 'docs', '', '', o ? DOT : ''), node(0, '⌄', 'rules', '', '', o ? `${one} ${DOT}` : ''),
+  node(1, '›', 'army'), node(1, '', 'army.bm'), node(1, '', 'battle.bm', '', '', o ? '●' : ''), node(1, '', 'railroad.bm', '', 'on', o ? `${one} ${DOT}` : ''),
+  node(0, '›', 'tests', '', '', o ? DOT : ''), node(0, o ? RUNS : '', 'cws.bas', o ? 'main program' : ''), node(0, '', 'notes.txt', '', '', o ? '<span class="ok">new</span>' : '')];
+const VTREE = o => [vrow(0, '›', 'ai'), vrow(0, '›', 'commands'), vrow(0, '›', 'docs', '', o ? '●' : '', o ? 'git' : ''), vrow(0, '⌄', 'rules', '', o ? '●' : '', o ? 'err' : ''),
+  vrow(1, '›', 'army'), vrow(1, '', 'army.bm'), vrow(1, '', 'battle.bm'), vrow(1, '', 'railroad.bm', 'on', o ? '1, M' : '', o ? 'err' : ''),
+  vrow(0, '›', 'tests', '', o ? '●' : '', o ? 'git' : ''), vrow(0, '', 'cws.bas'), vrow(0, '', 'notes.txt', '', o ? 'U' : '', o ? 'new' : '')].join('');
+const BAD = [74, '    railroad_capacity = kept_between(capacity, 0, max_capacity', { cls: 'wavy' }];
+const BROKEN = ALL.map(l => (l[0] === 74 ? BAD : l)), MISSING = '<span class="err">Line 74: a ) is missing</span>';
+
+const TOPICS = [
+{ name: 'The window', title: 'The window when a folder is open',
+  now: ['Built today', ours({ high: 430, bars: BARS, left: ptabs(LEFT, 'Files') + plainHead + rows(...TREE(0)), center: tabs(['cws.bas', 'railroad.bm'], 'railroad.bm') + code(BROKEN), status: MISSING }),
+    'The tree is open at the start, since today\'s change. It opens files, and does nothing else.'],
+  mine: [ours({ high: 430, bars: BARS.replace('<span class="btn flat">New', '<span class="btn">Test</span><span class="btn flat">New'), left: ptabs(LEFT, 'Files') + head() + rows(...TREE(1).slice(0, 10)), center: tabs(['cws.bas', '● battle.bm', 'railroad.bm'], 'railroad.bm') + code(BROKEN), status: MISSING }),
+    'The same window. The panel gains a box to find a file, a button for a new one, and marks on its rows. The toolbar gains Test when the folder has tests.'],
+  vsc: [vs({ high: 430, view: 'files', badge: { files: 1, scm: 4 }, left: explorer(VTREE(1)), center: tabs(['cws.bas', '~battle.bm', 'railroad.bm'], 'railroad.bm') + crumbs('rules', 'railroad.bm', 'railroad_capacity') + code(BROKEN), status: VSTATUS }),
+    'A column of icons switches the side bar. There is no Run button with a word on it: running needs the debug view, a key or an extension\'s ▷.'],
+  pick: 'VS Code\'s. Drawn as ours in <code>window-like-vscode.html</code>.' },
+
+{ name: 'Marks on files', title: 'What a row in the tree says',
+  now: ['Built today', ours({ high: 340, wide: 260, left: ptabs(LEFT, 'Files') + plainHead + rows(...TREE(0)), center: tabs(['railroad.bm'], 'railroad.bm') + code([...rail(68, 73), BAD]) }),
+    'Names only. The file in front is bold.'],
+  mine: [ours({ high: 340, wide: 260, left: ptabs(LEFT, 'Files') + head() + rows(...TREE(1)), center: tabs(['railroad.bm'], 'railroad.bm') + code([...rail(68, 73), BAD]) }),
+    'A red number is errors. ● is unsaved text. A blue dot is changed since the last commit. ▶ is the program that Run starts. A folder sums up what is in it.'],
+  vsc: [vs({ high: 340, title: false, view: 'files', badge: { files: 1, scm: 4 }, wide: 215, left: explorer(VTREE(1), ''), center: tabs(['railroad.bm'], 'railroad.bm') + code([...rail(68, 73), BAD]) }),
+    'The name changes color, and letters follow it: M is modified, U is untracked, 1 is an error. Unsaved files show only as a count on the icon. Nothing marks the program.'],
+  pick: 'VS Code\'s. Drawn there too.' },
+
+{ name: 'Rename a file', title: 'Rename, make or delete a file',
+  now: ['Built today', ours({ left: ptabs(LEFT, 'Files') + plainHead + rows(node(0, '›', 'ai'), node(0, '›', 'commands'), node(0, '⌄', 'rules'), node(1, '›', 'army'), node(1, '', 'army.bm', '', 'on')), center: tabs(['cws.bas'], 'cws.bas') + code(INCLUDES('rules/army.bm')),
+      over: '<div class="pop" style="left:92px;top:178px"><div>Open</div><div>Show in Explorer</div></div>' }),
+    'A right-click opens the file or shows it in Windows\' Explorer. You rename it there, and then mend each <code>$INCLUDE</code> line by hand.'],
+  mine: [ours({ left: ptabs(LEFT, 'Files') + head() + rows(node(0, '›', 'ai'), node(0, '›', 'commands'), node(0, '⌄', 'rules'), node(1, '›', 'army'), node(1, '', '<span class="in" style="padding:0 5px">army_rules.bm</span>', '', 'on')),
+      center: tabs(['cws.bas'], 'cws.bas') + '<div class="ask"><b>2 files include army.bm by its old name.</b><br>cws.bas, line 208, and tests\\rules_test.bas, line 4661.<p><span class="btn go">Change Both Lines</span> <span class="btn">Leave Them</span></p><p><span class="btn">Undo the Rename</span></p></div>' + code(INCLUDES('rules/army.bm', { cls: 'bad' })) }),
+    'F2, and the name is typed in the tree. The IDE finds the lines that name the file and offers to change them. New, duplicate and delete are in the same menu.'],
+  vsc: [vs({ view: 'files', left: explorer(vrow(0, '›', 'ai') + vrow(0, '›', 'commands') + vrow(0, '⌄', 'rules') + vrow(1, '›', 'army') + vrow(1, '', '<span class="field at" style="padding:0 4px">army.bm</span>', 'on')), center: tabs(['cws.bas'], 'cws.bas') + code(INCLUDES('rules/army.bm')),
+      over: '<div class="pop" style="left:180px;top:140px;width:215px"><div>Open to the Side</div><div>Reveal in File Explorer</div><hr><div>Cut <span class="muted">Ctrl+X</span></div><div>Copy <span class="muted">Ctrl+C</span></div><hr><div>Copy Path</div><hr><div class="on">Rename... <span class="muted">F2</span></div><div>Delete <span class="muted">Delete</span></div></div>' }),
+    'The same F2, the name typed in the tree, and a longer menu (shortened, and drawn at the same time). It asks to mend the lines that name the file only where a language supports it, as TypeScript does.'],
+  pick: 'VS Code\'s, with the offer to change the <code>$INCLUDE</code> lines. Drawn there too.' },
+
+{ name: 'Clicking files', title: 'Click three files one after the other, just to look',
+  now: ['Built today', ours({ high: 270, left: ptabs(LEFT, 'Files') + plainHead + rows(node(0, '⌄', 'rules'), node(1, '', 'army.bm'), node(1, '', 'battle.bm'), node(1, '', 'city.bm'), node(1, '', 'railroad.bm', '', 'on')), center: tabs(['cws.bas', 'army.bm', 'battle.bm', 'railroad.bm'], 'railroad.bm') + code(ALL) }),
+    'Three clicks leave three tabs to close.'],
+  mine: [ours({ high: 270, left: ptabs(LEFT, 'Files') + head() + rows(node(0, '⌄', 'rules'), node(1, '', 'army.bm'), node(1, '', 'battle.bm'), node(1, '', 'city.bm'), node(1, '', 'railroad.bm', '', 'on')), center: tabs(['cws.bas', '<i>railroad.bm</i>'], '<i>railroad.bm</i>') + code(ALL) }),
+    'One tab, in italics, shows each file in turn. It stays once you type in it or double-click it.'],
+  vsc: [vs({ high: 270, title: false, view: 'files', left: explorer(vrow(0, '⌄', 'rules') + vrow(1, '', 'army.bm') + vrow(1, '', 'battle.bm') + vrow(1, '', 'city.bm') + vrow(1, '', 'railroad.bm', 'on'), ''), center: tabs(['cws.bas', '<i>railroad.bm</i>'], '<i>railroad.bm</i>') + code(ALL) }),
+    'The same: "preview mode", on by default.'],
+  pick: 'One tab that is reused, as in VS Code.' },
+
+{ name: 'Find a file', title: 'Open a file when you know part of its name',
+  now: ['Planned: study 01, step 4', ours({ left: ptabs(LEFT, 'Files') + plainHead + rows(...TREE(0)), center: tabs(['cws.bas'], 'cws.bas') + code(INCLUDES('rules/army.bm')),
+      over: `<div class="pop" style="left:90px;right:50px;top:36px"><div class="in" style="display:block;margin-bottom:4px">army${caret}</div><div class="on">army.bm <span class="muted">rules</span></div><div>army.bm <span class="muted">commands</span></div><div>army.bm <span class="muted">ai</span></div><div>army.bm <span class="muted">ui</span></div><div>Find in Files… <span class="muted">Ctrl+Shift+F</span></div></div>` }),
+    'One command list finds both commands and files. It opens on a key, so it is not in sight. Today there is only the tree.'],
+  mine: [ours({ left: ptabs(LEFT, 'Files') + head(`army${caret}`, 1) + rows(node(0, '', '<b>army</b>.bm', 'ai', 'on'), node(0, '', '<b>army</b>.bm', 'commands'), node(0, '', '<b>army</b>.bm', 'rules'), node(0, '', '<b>army</b>.bm', 'ui'), '<div class="row muted">Enter opens. Esc brings back the tree.</div>'), center: tabs(['cws.bas'], 'cws.bas') + code(INCLUDES('rules/army.bm')) }),
+    'A box that is always in sight, above the tree. Ctrl+P puts the cursor in it from anywhere, and opens the panel if it is closed. The command list stays for commands.'],
+  vsc: [vs({ view: 'files', left: explorer(vrow(0, '⌄', 'rules') + vrow(1, '', '<mark>army</mark>.bm', 'on') + vrow(0, '⌄', 'ui') + vrow(1, '', '<mark>army</mark>.bm'), ''), center: tabs(['cws.bas'], 'cws.bas') + code(INCLUDES('rules/army.bm')),
+      over: `<div class="pop" style="left:75px;right:45px;top:4px"><div class="field at" style="margin-bottom:3px">army</div><div class="on">≡ army.bm <span class="muted">rules</span><span>recently opened</span></div><div>≡ army.bm <span class="muted" style="margin:0">commands</span><span style="margin-left:auto;color:var(--accent)">file results</span></div><div>≡ army.bm <span class="muted" style="margin:0">ai</span></div><div>≡ army.bm <span class="muted" style="margin:0">ui</span></div></div>
+        <div class="pop" style="left:86px;top:170px;width:138px;padding:3px"><div class="field" style="padding:1px 6px">army <span class="muted">▽ ✕</span></div></div>` }),
+    'Two ways: Ctrl+P opens a list at the top, and a key in the tree opens a small box that filters it. Both are drawn here at once. Neither is in sight until you know the key.'],
+  pick: 'The box above the tree, also on Ctrl+P.' },
+
+{ name: 'Commit', title: 'See what changed, and commit it',
+  now: ['Planned, not designed: study 01, step 7', ours({ high: 400, left: ptabs(LEFT, 'Files') + plainHead + rows(...TREE(0)), center: tabs(['railroad.bm'], 'railroad.bm') + code(ALL) }),
+    'The study has one line for it: "What changed since the last save and the last commit, commit, the history of a file". So this is the window with no Changes tab.'],
+  mine: [ours({ high: 400, wide: 235, left: ptabs(['Files', 'SUBs', 'Changes'], 'Changes') + rows('<div class="row muted">On modules-trial</div>', change(1, 'railroad.bm', 'rules', 'changed', 1), change(1, 'rules_test.bas', 'tests', 'changed'), change(0, 'design-review.md', 'docs', 'changed'), change(0, 'notes.txt', '', 'new'), '<div class="row muted">Ticked files go into the commit.</div>') + '<span class="grow"></span><div class="msg">Let a railroad carry nothing</div><div class="row" style="padding-bottom:7px"><span class="btn go">Commit 2 files</span></div>',
+      center: tabs(['railroad.bm'], 'railroad.bm') + code(rail(60, 75, { chg: 1 })) }),
+    'One list with ticks. The button says what will happen. A blue bar beside line 74 marks a line changed since the last commit.'],
+  vsc: [vs({ high: 400, view: 'scm', badge: { scm: 4 }, wide: 205, left: `<h5>SOURCE CONTROL<i>···</i></h5><div style="padding:0 9px"><div class="field at">Let a railroad carry nothing</div><div class="big" style="margin:7px 0"><span class="grow">✓ Commit</span><span>⌄</span></div></div>
+      <div class="rows"><div class="row">⌄ <span class="grow">Staged Changes</span><span class="count">2</span></div>${vrow(1, '', 'railroad.bm <span class="muted">rules</span>', 'on', 'M', 'git')}${vrow(1, '', 'rules_test.bas <span class="muted">tests</span>', '', 'M', 'git')}<div class="row">⌄ <span class="grow">Changes</span><span class="count">2</span></div>${vrow(1, '', 'design-review.md <span class="muted">docs</span>', '', 'M', 'git')}${vrow(1, '', 'notes.txt', '', 'U', 'new')}</div>`,
+      center: tabs(['railroad.bm'], 'railroad.bm') + crumbs('rules', 'railroad.bm') + code(rail(60, 75, { chg: 1 })) }).replace(/<span class="b chg">/g, '<span class="b chg" style="background:var(--accent)">'),
+    'Two lists. A + on a row moves a file from Changes up to Staged Changes. A file edited after that is in both lists.'],
+  pick: 'VS Code\'s two lists. Drawn there too.' },
+
+{ name: 'File history', title: 'What was this file before?',
+  now: ['Built today', ours({ high: 330, wide: 270, left: ptabs(['Help', 'History'], 'History') + rows(versions([['2026-12-29 10:42', '', 1], ['2026-12-29 10:15', ''], ['2026-12-28 16:03', '']])) + '<div style="padding:4px 10px"><span class="btn small">Restore</span></div>', center: tabs(['railroad.bm'], 'railroad.bm') + code(rail(68, 75)) }),
+    'The versions you saved, kept without Git. They stay for a while, not forever. (The panel is at the right of the window; it is drawn at the left here to compare.)'],
+  mine: [ours({ high: 330, wide: 270, left: ptabs(['Help', 'History'], 'History') + rows('<div class="row muted"><span class="ck y">✓</span>Saved <span class="ck y">✓</span>Commits</div>', versions([['2026-12-29 10:42', 'saved'], ['2026-12-29 10:15', 'saved'], ['2026-12-01', 'Replace hand-written clamps…', 1], ['2026-11-29', 'Name one-letter locals…'], ['2026-11-28', 'Double the screen and…']])) + '<div style="padding:4px 10px"><span class="btn small">Restore</span> <span class="btn small">Everything in This Commit</span></div>', center: tabs(['railroad.bm'], 'railroad.bm') + code(rail(68, 75)) }),
+    'Saved versions and commits in one list, the newest first. The differences stand below the list, as today.'],
+  vsc: [vs({ high: 330, title: false, view: 'files', wide: 230, left: `<h5>EXPLORER<i>···</i></h5><h6>› CIVIL-WAR-STRATEGY</h6><h6>› OUTLINE</h6><h6>⌄ TIMELINE &nbsp;<span class="muted" style="font-weight:400">railroad.bm</span></h6><div class="rows">${[['○', 'File Saved', '9 mins'], ['○', 'File Saved', '36 mins'], ['⌽', 'Replace hand-written clamps w…', '4 wks'], ['⌽', 'Name one-letter locals for wh…', '1 mo'], ['⌽', 'Double the screen and bring b…', '1 mo']].map(([i, t, w]) => `<div class="row"><span class="muted">${i}</span><span class="grow">${t}</span><span class="muted">${w}</span></div>`).join('')}</div>`, center: tabs(['railroad.bm'], 'railroad.bm') + code(rail(68, 75)) }),
+    'Timeline: the same mix of saves and commits, in a closed section below the tree.'],
+  pick: 'VS Code\'s Timeline. Drawn there too.' },
+
+{ name: 'Breakpoints', title: 'Stop only when something is true',
+  now: ['Built today, with no plan for more', ours({ high: 290, center: tabs(['railroad.bm'], 'railroad.bm') + code(rail(64, 75, { g: '<span class="red"></span>' })) }),
+    'The program stops here every time. <code>qb64rust</code> can already do conditions, counts and messages, but the IDE does not ask for them.'],
+  mine: [ours({ high: 290, center: tabs(['railroad.bm'], 'railroad.bm') + code(rail(68, 75, { g: '<span class="red"></span>', zone: `<div class="zone">Stop only when <span class="in" style="min-width:150px;padding:0 7px">capacity &lt; 0${caret}</span> and from time <span class="in" style="padding:0 7px">1</span> on<br><span style="display:inline-flex;gap:6px;align-items:center"><span class="ck"></span>Do not stop, print this in Output:</span> <span class="in muted" style="min-width:120px;padding:0 7px">a message</span></div>` })) }),
+    'A right-click on the red dot opens this under the line. All three settings are in sight, as a sentence.'],
+  vsc: [vs({ high: 290, title: false, center: tabs(['railroad.bm'], 'railroad.bm') + crumbs('rules', 'railroad.bm') + code(rail(68, 75, { g: '<span class="red"></span>', zone: '<div class="zone"><span class="field">Expression ⌄</span><span class="field at grow">capacity &lt; 0</span></div>' })) }),
+    'The same place under the line. A list picks one of Expression, Hit Count, Log Message or Wait for Breakpoint, and the box changes with it.'],
+  pick: 'The sentence under the line.' },
+
+{ name: 'Long SUBs', title: 'Line 243 of a SUB that starts at line 150',
+  now: ['Built today, with no plan for more', ours({ high: 280, center: tabs(['files.bm'], 'files.bm') + code(LOAD), status: '<span class="ok">OK</span>' }),
+    'Nothing on the screen says which SUB this is.'],
+  mine: [ours({ high: 280, center: tabs(['files.bm'], 'files.bm') + `<div class="code stuck" style="flex:none;padding-bottom:0">${line(LOAD_SUB)}</div>` + code(LOAD.slice(1)), status: '<span class="ok">OK</span>' }),
+    'The first line of the SUB stays at the top. A click on it goes there. One line only.'],
+  vsc: [vs({ high: 280, title: false, center: tabs(['files.bm'], 'files.bm') + crumbs('io', 'files.bm', 'load_game') + `<div class="code stuck" style="flex:none;padding-bottom:0">${line(LOAD_SUB)}</div>` + code(LOAD.slice(1)) }),
+    'Sticky Scroll. By default it keeps what the outline lists, up to 5 lines. Our language server lists SUBs and FUNCTIONs, not IF or FOR, so it shows the same one line.'],
+  pick: 'The two are the same. Claude recommends VS Code\'s Sticky Scroll as it is. Whether our editor part can draw it has not been checked.', open: 1 },
+
+{ name: 'Tests', title: 'A test fails',
+  now: ['Planned: study 01, step 5 (drawn as mockup 4)', ours({ high: 400, center: tabs(['railroad.bm', 'rules_test.bas'], 'rules_test.bas') + code(TEST('', { cls: 'bad' })), low: 165,
+      bottom: ptabs(['Problems', 'Output', 'Tests'], 'Tests') + rows('<div class="row"><span class="btn small">Run All</span><span class="btn small">Run the Failed</span><span class="err">1 failed</span><span class="muted">319 passed</span></div>', testRow('✕', 'TestTraincapacityWithRealism', 'line 296: expected 10, got 0', 1), testRow('✓', 'TestStarfinGivesEachSidesArmies', ''), testRow('✓', 'TestBub2SortsBrray', '')) }),
+    'A list at the bottom, like Problems. A click goes to the line.'],
+  mine: [ours({ high: 400, center: tabs(['railroad.bm', 'rules_test.bas'], 'rules_test.bas') + code(TEST('<span class="err" title="Run this test">▶</span>', { cls: 'bad', after: '<span class="err late">expected 10, got 0</span>' })), low: 165,
+      bottom: ptabs(['Problems', 'Output', 'Tests'], 'Tests') + rows('<div class="row"><span class="btn small">Run All</span><span class="btn small">Run the Failed</span><span class="err">1 failed</span><span class="muted">319 passed</span></div>', testRow('✕', 'TestTraincapacityWithRealism', 'line 296: expected 10, got 0', 1), testRow('✓', 'TestStarfinGivesEachSidesArmies', ''), testRow('✓', 'TestBub2SortsBrray', '')) }),
+    'The same list, plus two things in the code: a ▶ beside each test that runs it, and what went wrong at the line that failed.'],
+  vsc: [vs({ high: 400, view: 'test', tests: 1, badge: { scm: 4 }, wide: 200, left: `<h5>TESTING<i>···</i></h5><h6 style="border:0">⌄ TEST EXPLORER</h6><div style="padding:0 9px 4px"><div class="field muted">Filter (e.g. text, !excl…</div></div><div class="rows">${[[0, '⌄', '✕', 'tests'], [1, '⌄', '✕', 'rules_test.bas'], [2, '', '✕', 'TestTraincapacityWi…', 1], [2, '', '✓', 'TestStarfinGivesEac…'], [2, '', '✓', 'TestBub2SortsBrray']].map(([d, c, m, t, on]) => `<div class="row ${on ? 'on' : ''}" style="padding-left:${6 + d * 11}px"><span class="muted" style="width:9px">${c}</span><span class="${m === '✓' ? 'ok' : 'err'}">${m}</span><span class="grow">${t}</span></div>`).join('')}</div>`,
+      center: tabs(['rules_test.bas'], 'rules_test.bas') + crumbs('tests', 'rules_test.bas') + code(TEST('<span class="err">⊗</span>', { after: '<span class="flag">expected 10, got 0</span>' })) }),
+    'A tree in a side view of its own, a mark beside each test, and the message at the line.'],
+  pick: 'Perhaps both. Drawn there as both.' },
+];
+
+// ----------------------------------------------------------------- the page
+document.getElementById('nav').innerHTML = TOPICS.map((t, i) => `<a href="#${i + 1}">${i + 1}. ${t.name}</a>`).join('');
+const figure = (who, tag, html, says) => `<figure><div class="who"><b>${who}</b><span>${tag}</span></div>${html}<figcaption>${says}</figcaption></figure>`;
+document.getElementById('main').innerHTML = TOPICS.map((t, i) => `<section id="${i + 1}"><h2>${i + 1}. ${t.title}</h2><div class="trio">
+  ${figure('Current plan', t.now[0], t.now[1], t.now[2])}${figure('My suggestion', '', ...t.mine)}${figure('VS Code', '', ...t.vsc)}</div>
+  <p class="pick"><b>${t.open ? 'Open:' : 'The user chose:'}</b> ${t.pick}</p></section>`).join('');
+const themes = [...document.querySelectorAll('.themes button')];
+function paint(name) {
+  document.body.className = name;
+  themes.forEach(b => b.classList.toggle('on', b.dataset.c === name));
+}
+themes.forEach(b => { b.onclick = () => paint(b.dataset.c); });
+const asked = new URLSearchParams(location.search);
+paint(asked.get('colors') || '');
+if (asked.has('only')) document.querySelectorAll('section').forEach(s => { s.hidden = !asked.get('only').split(',').includes(s.id); });
+if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+</script>
+</body>
+</html>

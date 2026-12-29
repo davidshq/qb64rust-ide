@@ -187,8 +187,9 @@ fn a_new_sub_appears_after_the_parse(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_closed_list_asks_for_nothing(cx: &mut TestAppContext) {
+fn the_list_asks_for_nothing_while_the_files_are_shown(cx: &mut TestAppContext) {
     let (fixture, server) = open_game(cx);
+    assert_eq!(fixture.label(cx, "left-panel"), "Files");
     parsed(cx, &server, &fixture.scratch.0.join("game.bas"));
     assert!(server.sent("workspace/symbol").is_empty());
 }

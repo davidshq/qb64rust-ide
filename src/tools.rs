@@ -253,14 +253,15 @@ impl Ide {
         self.ask_subs(Duration::ZERO, cx);
     }
 
-    /// Asks for the SUBs again, soon, while the panel is open.
+    /// Asks for the SUBs again, soon, while their list is shown.
     pub(super) fn subs_may_have_changed(&mut self, cx: &mut Context<Self>) {
         self.ask_subs(PARSE_PAUSE, cx);
     }
 
     /// Asks the server for the SUBs after a pause, in place of a question that waits. A failed answer leaves the list.
     fn ask_subs(&mut self, pause: Duration, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone().filter(|_| self.left_open) else {
+        let shown = self.left_open && self.left_tab == LeftTab::Subs;
+        let Some(client) = self.client.clone().filter(|_| shown) else {
             return;
         };
         let timer = cx.background_executor().timer(pause);

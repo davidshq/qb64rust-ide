@@ -215,9 +215,7 @@ fn a_program_that_nothing_stops_runs_to_its_end(cx: &mut TestAppContext) {
     assert_eq!(game.debugger().sent("configurationDone").len(), 1);
     game.end(cx, 0);
     assert_eq!(game.status(cx), "game.exe ended");
-    for panel in ["left-panel", "help-panel"] {
-        assert!(!shown(&game.fixture, cx, panel), "{panel}");
-    }
+    assert_eq!(game.panels(cx), "Files, closed", "as before the run");
     assert_eq!(game.toolbar(cx), "run new open save help");
 }
 
@@ -1141,7 +1139,7 @@ fn the_panels_are_as_before_once_the_program_ended(cx: &mut TestAppContext) {
     let game = Game::open(cx);
     game.fixture.choose(cx, "Help", "About");
     let before = game.panels(cx);
-    assert!(before.starts_with("closed, "), "{before}");
+    assert!(before.starts_with("Files, "), "{before}");
     game.start(cx);
     assert_eq!(game.panels(cx), before);
     game.stop(cx, 4);
@@ -1160,7 +1158,7 @@ fn a_tab_chosen_at_a_stop_stays(cx: &mut TestAppContext) {
     assert_eq!(game.tabs(cx, "right-tabs"), "Help, History, Variables, Watch");
     assert_eq!(game.tabs(cx, "left-tabs"), "Files, SUBs, Breakpoints, Call Stack");
     game.end(cx, 0);
-    assert_eq!(game.panels(cx), "closed, History");
+    assert_eq!(game.panels(cx), "Files, History");
     assert_eq!(game.tabs(cx, "right-tabs"), "Help, History");
     game.fixture.choose(cx, "View", "Breakpoints");
     assert_eq!(game.tabs(cx, "left-tabs"), "Files, SUBs, Breakpoints");
@@ -1181,6 +1179,31 @@ fn a_panel_that_the_user_closed_stays_closed(cx: &mut TestAppContext) {
     game.start(cx);
     game.stop(cx, 4);
     assert_eq!(game.panels(cx), "Call Stack, Variables");
+}
+
+/// The call stack that a stop opened does not open the left panel at the next start.
+#[gpui_kit::test]
+fn a_panel_closed_before_the_stop_is_closed_at_the_next_start(cx: &mut TestAppContext) {
+    let game = Game::open(cx);
+    game.fixture.with(cx, |window, cx| window.click("close-left", cx));
+    game.start(cx);
+    game.stop(cx, 4);
+    assert_eq!(game.panels(cx), "Call Stack, Variables");
+    let fixture = game.fixture.restart(cx);
+    assert!(!shown(&fixture, cx, "left-panel"));
+}
+
+/// A tab that the user chose at a stop does.
+#[gpui_kit::test]
+fn a_panel_opened_at_a_stop_is_open_at_the_next_start(cx: &mut TestAppContext) {
+    let game = Game::open(cx);
+    game.fixture.with(cx, |window, cx| window.click("close-left", cx));
+    game.start(cx);
+    game.stop(cx, 4);
+    game.fixture.choose(cx, "View", "Files");
+    assert_eq!(game.panels(cx), "Files, Variables");
+    let fixture = game.fixture.restart(cx);
+    assert_eq!(fixture.label(cx, "left-panel"), "Files");
 }
 
 #[gpui_kit::test]

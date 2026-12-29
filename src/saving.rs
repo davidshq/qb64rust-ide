@@ -10,7 +10,7 @@ use gpui_kit::*;
 use serde_json::json;
 
 use super::tabs::{FormatStep, Tab};
-use super::{Ide, Panel, RightTab, Status};
+use super::{Ide, LeftTab, Panel, RightTab, Status};
 use crate::files::{
     Declared, Encoding, Format, OnDisk, Stamp, Unfit, Unopened, assumed, choose_encoding, declare, decode, encode,
     hash, is_basic, is_include_file, name_of, read_to_open, same_path,
@@ -1002,11 +1002,17 @@ impl Ide {
             let why = format!("The breakpoints could not be kept for the next start: {error}");
             self.say(Status::Problem(why), cx);
         }
+        // With the call stack in front the debugger has opened the panel, so what was there before the stop counts.
+        let left_open = match self.before_stop {
+            Some(((before, _), _)) if self.left_tab == LeftTab::CallStack => self.left_open && before,
+            _ => self.left_open,
+        };
         let mut state = State {
             front: self.front,
             closed: self.closed.clone(),
             window: self.window_place,
             panels: self.panel_sizes,
+            left_closed: !left_open,
             folder: self.files.folder.opened().map(Path::to_path_buf),
             ..State::default()
         };

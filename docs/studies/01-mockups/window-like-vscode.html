@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The QB64Rust IDE in VS Code's shape (studies 01 and 03)</title>
+<style>
+  :root {
+    --page: #e9ebef; --ink: #1c2430; --dim: #566173; --note: #3a4350;
+    --win: #ffffff; --bar: #f4f4f4; --line: #e2e2e2; --text: #111111; --muted: #6d6d6d;
+    --primary: #171717; --primary-ink: #ffffff; --sel: #eef6ff; --pick: #d4d4d4; --field: #d4d4d4;
+    --ok: #157347; --err: #c81e1e; --stop: #eedead; --add: #dcf5e3; --del: #fde3e3; --bg-chg: #2f7fe0;
+    --kw: #0433ff; --fn: #795e26; --ty: #1f6f87; --str: #036a07; --num: #a31515; --com: #667078; --link: #0b57d0;
+  }
+  body.dark {
+    --win: #0a0a0a; --bar: #171717; --line: #2a2a2a; --text: #fafafa; --muted: #a1a1a1;
+    --primary: #fafafa; --primary-ink: #111; --sel: #14263c; --pick: #333333; --field: #3a3a3a;
+    --ok: #5fd08c; --err: #ff7b72; --stop: #55491d; --add: #12351f; --del: #451b1b;
+    --kw: #6cb0f0; --fn: #dcdcaa; --ty: #4ec9b0; --str: #a5d68a; --num: #f0a27a; --com: #949ca6; --link: #8ab8ff;
+  }
+  body.blue {
+    --win: #0000aa; --bar: #000080; --line: #5c5ce0; --text: #ffffff; --muted: #c8c8f4;
+    --primary: #ffffff; --primary-ink: #0000aa; --sel: #3333c4; --pick: #3333c4; --field: #8c8cf0;
+    --ok: #7dffa0; --err: #ff9c9c; --stop: #7a4a00; --add: #006050; --del: #7a1050; --bg-chg: #55ffff;
+    --kw: #ffffff; --fn: #ffff55; --ty: #55ffff; --str: #ffff55; --num: #55ffff; --com: #c8c8f4; --link: #ffff55;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  header, main { max-width: 1720px; margin: 0 auto; padding: 0 22px; }
+  header { padding-top: 18px; }
+  h1 { font-size: 21px; margin: 0 0 4px; }
+  header p { margin: 0 0 10px; color: var(--note); max-width: 1000px; }
+  nav { position: sticky; top: 0; z-index: 9; background: var(--page); border-bottom: 1px solid #c3c9d3; }
+  nav div { max-width: 1720px; margin: 0 auto; padding: 6px 18px; display: flex; flex-wrap: wrap; }
+  nav a { color: var(--dim); text-decoration: none; padding: 3px 8px; font-size: 13px; }
+  nav a:hover { color: var(--ink); text-decoration: underline; }
+  .themes { float: right; font-size: 12px; color: var(--dim); margin: 4px 0 0 20px; }
+  .themes button { font: inherit; border: 1px solid #b9c0cc; background: #fff; border-radius: 4px; padding: 2px 9px;
+    margin-left: 4px; cursor: pointer; color: #1c2430; }
+  .themes button.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  section { padding: 22px 0 8px; scroll-margin-top: 40px; }
+  h2 { font-size: 18px; margin: 0 0 10px; }
+  .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 1050px) { .trio { grid-template-columns: minmax(0, 620px); } }
+  figure { margin: 0; }
+  .who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .who b { font-size: 14px; } .who span { font-size: 12px; color: var(--dim); }
+  figcaption { margin-top: 8px; color: var(--note); font-size: 13.5px; }
+  .pick { margin: 12px 0 0; padding: 9px 14px; background: #fff; border: 1px solid #c3c9d3; border-radius: 6px; color: var(--note); }
+  .pick b { color: var(--ink); }
+
+  /* A cut-out of a window: ours, and VS Code's (.vs). */
+  .cut { position: relative; border: 1px solid #9aa3b2; border-radius: 7px; overflow: hidden; background: var(--win);
+    color: var(--text); font-size: 12.5px; line-height: 1.45; display: flex; flex-direction: column; box-shadow: 0 5px 16px #0002; }
+  .mid { flex: 1; display: flex; min-height: 0; }
+  .left { flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .bottom { border-top: 1px solid var(--line); flex: none; overflow: hidden; }
+  .bars { flex: none; }
+  .bars div { display: flex; align-items: center; border-bottom: 1px solid var(--line); padding: 0 6px; white-space: nowrap; overflow: hidden; }
+  .bars .m { height: 25px; gap: 13px; padding-left: 10px; } .bars .tb { height: 37px; gap: 5px; }
+  .btn { display: inline-block; padding: 3px 9px; border: 1px solid var(--field); border-radius: 5px; white-space: nowrap; }
+  .btn.go { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+  .btn.flat { border-color: transparent; padding: 3px 6px; } .btn.small { padding: 0 6px; font-size: 11.5px; }
+  .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .muted { color: var(--muted); }
+  .ok { color: var(--ok); } .err { color: var(--err); }
+  .ptabs { display: flex; align-items: center; height: 29px; padding: 0 6px; border-bottom: 1px solid var(--line); flex: none; }
+  .ptabs span { padding: 3px 8px; background: var(--bar); white-space: nowrap; }
+  .ptabs span.on { background: var(--win); border: 1px solid var(--line); border-bottom: 0; }
+  .ptabs i { margin-left: auto; font-style: normal; color: var(--muted); }
+  .tabs { display: flex; height: 27px; background: var(--bar); border-bottom: 1px solid var(--line); flex: none; overflow: hidden; }
+  .tabs span { padding: 3px 9px; border-right: 1px solid var(--line); white-space: nowrap; }
+  .tabs span.on { background: var(--win); } .tabs span::after { content: "✕"; font-size: 9px; margin-left: 8px; color: var(--muted); }
+  .status { height: 25px; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 10px; flex: none; white-space: nowrap; }
+  .code { flex: 1; overflow: hidden; font: 12px/19px Consolas, "Cascadia Mono", monospace; white-space: pre; padding: 4px 0; }
+  .code .l { display: flex; height: 19px; }
+  .code .g { flex: none; width: 18px; text-align: center; font-size: 11px; }
+  .code .no { flex: none; width: 25px; text-align: right; color: var(--muted); }
+  .code .b { flex: none; width: 3px; margin: 0 8px 0 5px; }
+  .code .b.chg { background: var(--bg-chg); }
+  .code .bad { background: var(--del); }
+  .code .wavy > span:nth-child(4) { text-decoration: underline wavy var(--err) 1px; }
+  .code .late { position: sticky; right: 4px; flex: none; margin-left: 14px; background: inherit; }
+  .stuck { background: var(--win); border-bottom: 1px solid var(--line); box-shadow: 0 3px 5px #0002; position: relative; }
+  .k { color: var(--kw); } .f { color: var(--fn); } .s { color: var(--str); } .d { color: var(--num); } .c { color: var(--com); }
+  .t { color: var(--ty); }
+  .rows { padding: 4px; overflow: hidden; }
+  .row { display: flex; gap: 6px; padding: 2px 6px; white-space: nowrap; align-items: center; min-height: 23px; border-radius: 4px; }
+  .row.on { background: var(--sel); } .row.on > .name { font-weight: 700; }
+  .in { border: 1px solid var(--field); border-radius: 5px; padding: 2px 7px; display: inline-block; }
+  .ck { width: 14px; height: 14px; border: 1px solid var(--muted); border-radius: 3px; flex: none; text-align: center;
+    font-size: 10px; line-height: 12px; }
+  .ck.y { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+  .dot { color: var(--link); font-weight: 700; }
+  .red { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #d02424; vertical-align: -1px; }
+  .pop { position: absolute; background: var(--win); border: 1px solid var(--field); border-radius: 6px; box-shadow: 0 6px 18px #0004;
+    padding: 4px; z-index: 2; }
+  .pop > div { padding: 2px 9px; display: flex; gap: 18px; border-radius: 4px; white-space: nowrap; }
+  .pop > div.on { background: var(--pick); }
+  .pop > div .muted { margin-left: auto; } .pop hr { border: 0; border-top: 1px solid var(--line); margin: 3px 0; }
+  .ask { background: var(--bar); border-bottom: 1px solid var(--line); padding: 8px 11px; }
+  .ask p { margin: 7px 0 0; }
+  .zone { background: var(--bar); border: solid var(--line); border-width: 1px 0; padding: 8px 11px; font: 12.5px/1.7 "Segoe UI", sans-serif; white-space: normal; }
+  .msg { border: 1px solid var(--field); border-radius: 5px; padding: 4px 8px; margin: 4px; }
+
+  /* VS Code's parts. */
+  .vs .title { height: 31px; background: var(--bar); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 9px;
+    padding: 0 9px; flex: none; white-space: nowrap; }
+  .vs .center-box { flex: 1; max-width: 210px; margin: 0 auto; border: 1px solid var(--field); border-radius: 5px; text-align: center; color: var(--muted); font-size: 11.5px; }
+  .vs .act { width: 38px; background: var(--bar); border-right: 1px solid var(--line); flex: none; }
+  .vs .act div { height: 38px; display: flex; align-items: center; justify-content: center; position: relative; color: var(--muted); border-left: 2px solid transparent; }
+  .vs .act div.on { color: var(--text); border-left-color: var(--accent); }
+  .vs .act svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .vs .act em { position: absolute; right: 3px; bottom: 4px; background: var(--accent); color: #fff; border-radius: 9px; font: 9px/14px "Segoe UI"; min-width: 14px; text-align: center; }
+  .vs .left { background: var(--bar); }
+  .vs h5 { margin: 0; font: 11px/30px "Segoe UI"; padding: 0 10px; display: flex; } .vs h5 i { margin-left: auto; font-style: normal; }
+  .vs h6 { margin: 0; font: 700 11px/23px "Segoe UI"; padding: 0 5px; border-top: 1px solid var(--line); white-space: nowrap; display: flex; }
+  .vs h6 i { margin-left: auto; font-style: normal; font-weight: 400; letter-spacing: 3px; }
+  .vs .row { border-radius: 0; min-height: 21px; padding-top: 0; padding-bottom: 0; } .vs .row.on { background: var(--pick); }
+  .vs .row.on > .name { font-weight: 400; }
+  .vs .rows { padding: 0; }
+  .vs .tabs { height: 31px; } .vs .tabs span { padding: 6px 10px; border-top: 1px solid transparent; color: var(--muted); }
+  .vs .tabs span.on { border-top-color: var(--accent); color: var(--text); }
+  .vs .tabs span.dirty::after { content: "●"; }
+  .vs .crumbs { padding: 1px 12px; color: var(--muted); font-size: 11.5px; flex: none; white-space: nowrap; overflow: hidden; }
+  .vs .status { height: 22px; background: var(--bar); font-size: 11.5px; gap: 12px; }
+  .vs .git { color: var(--git); } .vs .new { color: var(--new); }
+  .vs .count { background: var(--badge); color: var(--badge-ink); border-radius: 9px; font-size: 10px; line-height: 15px; min-width: 16px; text-align: center; padding: 0 4px; }
+  .vs .field { background: var(--input); border: 1px solid var(--field); padding: 2px 7px; border-radius: 2px; }
+  .vs .field.at { border-color: var(--accent); }
+  .vs .big { background: var(--accent); color: #fff; border-radius: 2px; text-align: center; padding: 3px; display: flex; }
+  .vs .pop { border-radius: 5px; } .vs .pop > div.on { background: var(--focus); color: var(--focus-ink); }
+  .vs .pop > div.on .muted { color: inherit; }
+  .vs mark { background: var(--hit); color: inherit; }
+  .vs .zone { background: var(--win); border-color: var(--accent); display: flex; gap: 8px; }
+  .vs .flag { background: #e34b4b; color: #fff; font: 11px/16px "Segoe UI"; padding: 1px 7px; margin-left: 12px; align-self: center; border-radius: 2px; position: sticky; right: 4px; flex: none; }
+  .vs .watermark { flex: 1; display: grid; place-content: center; color: var(--muted); font-size: 12px; line-height: 2.1; }
+  kbd { font: 11px Consolas, monospace; border: 1px solid var(--field); border-radius: 3px; padding: 0 4px; }
+
+  /* Our colors on VS Code's parts. */
+  .vs { --accent: #1f6feb; --accent-ink: #fff; --input: var(--win); --badge: var(--pick); --badge-ink: var(--text); --focus: var(--pick);
+    --focus-ink: var(--text); --git: #895503; --new: var(--ok); }
+  body.dark .vs { --git: #e2c08d; }
+  body.blue .vs { --accent: #55ffff; --accent-ink: #0000aa; --git: #ffff55; }
+  .vs .act { display: flex; flex-direction: column; width: 42px; }
+  .vs .act em, .vs .big { color: var(--accent-ink); }
+  .vs .name-of { flex: 1; text-align: center; color: var(--muted); }
+  .vs h5 { font-size: 11.5px; }
+  .tabrow { display: flex; background: var(--bar); flex: none; } .tabrow .tabs { flex: 1; min-width: 0; }
+  .play { padding: 4px 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .under { display: flex; gap: 16px; padding: 5px 12px; font-size: 11.5px; color: var(--muted); }
+  .under .on { color: var(--text); border-bottom: 1px solid var(--accent); }
+  .code .plus { background: var(--add); } .code .halt { background: var(--stop); }
+  .step { margin: 0 0 18px; }
+  figcaption ol.notes { margin-top: 6px; }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 1150px) { .two { grid-template-columns: minmax(0, 1fr); } }
+  h3 { font-size: 14px; margin: 14px 0 6px; }
+  ol.notes { margin: 12px 0 0; padding: 0; list-style: none; max-width: 1100px; }
+  ol.notes li { margin: 0 0 6px; padding-left: 30px; position: relative; color: var(--note); }
+  ol.notes li > b.n { position: absolute; left: 0; top: 1px; margin: 0; }
+  .more { color: var(--note); margin: 6px 0 0; max-width: 1100px; }
+  b.n { display: inline-block; width: 17px; height: 17px; border-radius: 50%; background: #f2b631; color: #111;
+    font: 700 11px/17px "Segoe UI", sans-serif; text-align: center; margin-left: 4px; }
+  .code b.n { align-self: center; }
+</style>
+</head>
+<body>
+<header>
+  <div class="themes">Colors:
+    <button data-c="">Light</button><button data-c="dark">Dark</button><button data-c="blue">Classic blue</button>
+  </div>
+  <h1>Our IDE, in VS Code's shape</h1>
+  <p>Each pair shows the same moment twice. Left: what Claude proposed first, in our own layout. Right: what the user chose on 2026-12-29.
+  For the debugger the user chose today's arrangement, drawn at the right inside the new window. All are drawings of our IDE, made by Claude. The
+  program is Civil War Strategy; the edit in <code>railroad.bm</code> is made up. The yellow numbers refer to the notes below the right-hand drawing.</p>
+</header>
+<nav><div id="nav"></div></nav>
+<main id="main"></main>
+
+<script>
+// ---------------------------------------------------------------- helpers
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const WORDS = new RegExp([
+  /('.*$)/, /("[^"]*")/, /\b(SUB|FUNCTION|END|IF|THEN|ELSE|DIM|AS|EXIT|CALL|PRINT|FOR|TO|NEXT|AND|NOT|INPUT)\b/,
+  /\b(INTEGER|SINGLE|LONG)\b/, /\b(Assert\w+|railroad_capacity|kept_between|event_find|Test\w+)\b/, /\b(\d+)\b/,
+].map(r => r.source).join('|'), 'g');
+const color = s => esc(s).replace(WORDS, (all, c, str, k, t, f) =>
+  `<span class="${c ? 'c' : str ? 's' : k ? 'k' : t ? 't' : f ? 'f' : 'd'}">${all}</span>`);
+/** One line of code. `o`: `g` stands left of the number, `chg` marks a changed line, `after` stands behind the text. */
+const line = ([no, text, o = {}]) => `<div class="l ${o.cls || ''}"><span class="g">${o.g || ''}</span><span class="no">${no}</span><span class="b ${o.chg ? 'chg' : ''}"></span><span>${color(text)}</span>${o.after || ''}</div>${o.zone || ''}`;
+const code = lines => `<div class="code">${lines.map(line).join('')}</div>`;
+const tabs = (names, on) => `<div class="tabs">${names.map(x => `<span class="${x === on ? 'on' : ''} ${x.startsWith('~') ? 'dirty' : ''}">${x.replace('~', '')}</span>`).join('')}</div>`;
+
+// Ours.
+const ptabs = (names, on) => `<div class="ptabs">${names.map(x => `<span class="${x === on ? 'on' : ''}">${x}</span>`).join('')}<i>✕</i></div>`;
+const BARS = `<div class="bars"><div class="m">${['File', 'Edit', 'Search', 'View', 'Run', 'Debug', 'Help'].map(x => `<span>${x}</span>`).join('')}</div>
+  <div class="tb"><span class="btn go">Run&nbsp; F5</span><span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="btn flat">Help&nbsp; F1</span></div></div>`;
+const ours = w => `<div class="cut" style="height:${w.high || 380}px">${w.bars || ''}${w.over || ''}<div class="mid">
+  ${w.left ? `<div class="left" style="width:${w.wide || 215}px">${w.left}</div>` : ''}<div class="center">${w.center || ''}${w.bottom ? `<div class="bottom" style="height:${w.low || 150}px">${w.bottom}</div>` : ''}</div></div>
+  ${w.status ? `<div class="status">${w.status}</div>` : ''}</div>`;
+const LEFT = ['Files', 'SUBs', 'Breakpoints'];
+const node = (depth, sign, name, note = '', cls = '', right = '') => `<div class="row ${cls}" style="padding-left:${6 + depth * 16}px"><span class="muted" style="width:10px;flex:none">${sign}</span><span class="name">${name}</span><span class="muted grow">${note}</span><span>${right}</span></div>`;
+const rows = (...all) => `<div class="rows">${all.join('')}</div>`;
+const head = (text = 'Find a file', typed) => `<div style="padding:6px 8px 2px"><div style="display:flex;gap:3px;margin-bottom:5px"><b class="grow">civil-war-strategy</b><span class="btn small">+ File</span><span class="btn small">⊟</span></div>
+  <div class="in ${typed ? '' : 'muted'}" style="display:block">${text}</div></div>`;
+const plainHead = '<div class="row muted" style="padding:5px 10px 0">civil-war-strategy</div>';
+const DOT = '<span class="dot">•</span>', RUNS = '<span class="err">▶</span>', caret = '<span style="border-left:1px solid"></span>';
+const one = '<span class="err">1</span>';
+
+// VS Code's.
+const ICONS = {
+  files: '<path d="M9 3h7l4 4v10H9z M9 7H4v14h11v-4"/>', search: '<circle cx="14" cy="10" r="6"/><path d="M10 14l-6 6"/>',
+  scm: '<circle cx="7" cy="5" r="2.4"/><circle cx="7" cy="19" r="2.4"/><circle cx="17" cy="9" r="2.4"/><path d="M7 7.5v9M17 11.5c0 4-10 2-10 5"/>',
+  debug: '<path d="M9 4l11 7-11 7z"/><circle cx="7" cy="17" r="3"/>', ext: '<path d="M4 12h7v8H4zM11 12h8v8h-8zM4 4h7v8H4zM15 3h6v6h-6z"/>',
+  test: '<path d="M9 3h6M10 3v7L5 20h14l-5-10V3M7.5 15h9"/>',
+};
+const vs = w => `<div class="cut vs" style="height:${w.high || 380}px">${w.title === false ? '' : `<div class="title"><span>File</span><span>Edit</span><span>Selection</span><span>···</span><span class="center-box">⌕ civil-war-strategy</span></div>`}${w.over || ''}
+  <div class="mid">${w.view ? `<div class="act">${['files', 'search', 'scm', 'debug', 'ext', ...(w.tests ? ['test'] : [])].map(i => `<div class="${i === w.view ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICONS[i]}</svg>${(w.badge || {})[i] ? `<em>${w.badge[i]}</em>` : ''}</div>`).join('')}</div>` : ''}
+  ${w.left ? `<div class="left" style="width:${w.wide || 190}px">${w.left}</div>` : ''}<div class="center">${w.center || ''}</div></div>
+  ${w.status ? `<div class="status">${w.status}</div>` : ''}</div>`;
+const explorer = (body, foot = '<h6>› OUTLINE</h6><h6>› TIMELINE</h6>') => `<h5>EXPLORER<i>···</i></h5><h6 style="border:0">⌄ CIVIL-WAR-STRATEGY</h6><div class="rows" style="flex:1">${body}</div>${foot}`;
+const vrow = (depth, sign, name, cls = '', right = '', tone = '') => `<div class="row ${cls}" style="padding-left:${5 + depth * 12}px"><span class="muted" style="width:12px;flex:none;text-align:center">${sign || '≡'}</span><span class="name grow ${tone}">${name}</span><span class="${tone}">${right}</span></div>`;
+const crumbs = (...parts) => `<div class="crumbs">${parts.join(' › ')}</div>`;
+const VSTATUS = '<span>⎇ modules-trial</span><span>⊗ 1 ⚠ 0</span><span class="grow"></span><span>Ln 74, Col 5</span>';
+
+// ------------------------------------------------------------- the program
+const RAIL = [
+  [64, 'IF opt_realism = REALISM_OFF THEN'], [65, '    railroad_capacity = train_capacity(side)'],
+  [66, '    EXIT FUNCTION'], [67, 'END IF'], [68, 'base_cities = rail_union_cities'],
+  [69, 'IF side = SIDE_REBEL THEN'], [70, '    base_cities = rail_rebel_cities'], [71, 'END IF'],
+  [72, 'capacity = train_capacity(side) + rail_per_city * …'], [73, 'max_capacity = rail_most_times * train_capacity(side)'],
+  [74, 'railroad_capacity = kept_between(capacity, 0, max_capacity)'],
+].map(([no, text]) => [no, '    ' + text]).concat([[75, 'END FUNCTION']]);
+const HEAD = [[60, 'FUNCTION railroad_capacity (side)'], [61, '    DIM base_cities AS INTEGER'], [62, '    DIM max_capacity AS INTEGER'], [63, '    DIM capacity AS INTEGER']];
+const ALL = [...HEAD, ...RAIL];
+/** The lines from `from` to `to`, with `o` on line 74. */
+const rail = (from, to, o) => ALL.filter(l => l[0] >= from && l[0] <= to).map(l => (l[0] === 74 ? [l[0], l[1], o] : l));
+const INCLUDES = (first, o) => [[207, ''], [208, `' $INCLUDE: '${first}'`, o], [209, "' $INCLUDE: 'rules/army/combine.bm'"], [210, "' $INCLUDE: 'rules/army/leaders.bm'"], [211, "' $INCLUDE: 'rules/army/recruit.bm'"], [212, "' $INCLUDE: 'rules/army/supply.bm'"], [213, "' $INCLUDE: 'rules/city.bm'"]];
+const LOAD = [
+  [243, '        INPUT #file_num, victory_rule(1), …'], [244, '        INPUT #file_num, done_count'], [245, '        FOR entry = 1 TO done_count'],
+  [246, '            INPUT #file_num, text$'], [247, "            ' A name that EVENTS.DAT no longer has"], [248, '            row = event_find(text$)'],
+  [249, '            IF row > 0 THEN'], [250, '                event_done(row) = TRUE'], [251, '            END IF'], [252, '        NEXT entry'],
+  [253, '        IF NOT EOF(file_num) THEN'], [254, '            INPUT #file_num, saved_tuning$'],
+];
+const LOAD_SUB = [150, 'SUB load_game (slot, problem$)'];
+const TEST = (g, o) => [
+  [290, 'SUB TestTraincapacityWithRealism', { g }], [291, '    train_capacity(1) = 20'], [292, '    side_city_count(1) = 0'],
+  [293, '    limit = railroad_capacity(1)'], [296, '    AssertEqualInt 10, limit', o], [298, 'END SUB'],
+];
+const testRow = (mark, name, says, on) => `<div class="row ${on ? 'on' : ''}" style="padding-left:20px"><span class="${mark === '✓' ? 'ok' : 'err'}">${mark}</span><span>${name}</span><span class="grow err">${says}</span></div>`;
+const change = (tick, name, folder, kind, on) => `<div class="row ${on ? 'on' : ''}"><span class="ck ${tick ? 'y' : ''}">${tick ? '✓' : ''}</span><span class="name">${name}</span><span class="muted grow">${folder}</span><span class="muted">${kind}</span></div>`;
+const versions = list => list.map(([when, what, on]) => `<div class="row ${on ? 'on' : ''}"><span>${when}</span><span class="muted grow">${what}</span></div>`).join('');
+
+// ------------------------------------------------------------ the comparisons
+const TREE = o => [node(0, '›', 'ai'), node(0, '›', 'commands'), node(0, '›', 'docs', '', '', o ? DOT : ''), node(0, '⌄', 'rules', '', '', o ? `${one} ${DOT}` : ''),
+  node(1, '›', 'army'), node(1, '', 'army.bm'), node(1, '', 'battle.bm', '', '', o ? '●' : ''), node(1, '', 'railroad.bm', '', 'on', o ? `${one} ${DOT}` : ''),
+  node(0, '›', 'tests', '', '', o ? DOT : ''), node(0, o ? RUNS : '', 'cws.bas', o ? 'main program' : ''), node(0, '', 'notes.txt', '', '', o ? '<span class="ok">new</span>' : '')];
+const VTREE = o => [vrow(0, '›', 'ai'), vrow(0, '›', 'commands'), vrow(0, '›', 'docs', '', o ? '●' : '', o ? 'git' : ''), vrow(0, '⌄', 'rules', '', o ? '●' : '', o ? 'err' : ''),
+  vrow(1, '›', 'army'), vrow(1, '', 'army.bm'), vrow(1, '', 'battle.bm'), vrow(1, '', 'railroad.bm', 'on', o ? '1, M' : '', o ? 'err' : ''),
+  vrow(0, '›', 'tests', '', o ? '●' : '', o ? 'git' : ''), vrow(0, '', 'cws.bas'), vrow(0, '', 'notes.txt', '', o ? 'U' : '', o ? 'new' : '')].join('');
+const BAD = [74, '    railroad_capacity = kept_between(capacity, 0, max_capacity', { cls: 'wavy' }];
+const BROKEN = ALL.map(l => (l[0] === 74 ? BAD : l)), MISSING = '<span class="err">Line 74: a ) is missing</span>';
+
+// ------------------------------------------------------------ our window, in VS Code's shape
+ICONS.help = '<circle cx="12" cy="12" r="8.5"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.1.9-1.1 1.7M12 16v.8"/>';
+ICONS.gear = '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5" stroke-dasharray="3.2 2.7" stroke-width="3"/>';
+const num = i => `<b class="n">${i}</b>`;
+const MENU = ['File', 'Edit', 'Search', 'View', 'Run', 'Debug', 'Help'];
+const TOOLS = '<span class="btn go">Run&nbsp; F5</span><span class="btn">Test</span><span class="btn flat">New</span><span class="btn flat">Open</span><span class="btn flat">Save</span><span class="btn flat">Help&nbsp; F1</span>';
+const STOPPED = '<span class="btn go">Continue&nbsp; F5</span><span class="btn">Step&nbsp; F10</span><span class="btn">Into&nbsp; F11</span><span class="btn">Out</span><span class="btn">Stop</span>';
+const icon = (i, w) => `<div class="${i === w.view ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICONS[i]}</svg>${(w.badge || {})[i] ? `<em>${w.badge[i]}</em>` : ''}</div>`;
+/** A whole window. `bar` is the toolbar's content; without it Run stands at the right of the tabs, as in VS Code. */
+const full = w => `<div class="cut vs" style="height:${w.high || 600}px"><div class="title">${MENU.map(x => `<span>${x}</span>`).join('')}<span class="name-of">${w.title} - QB64Rust</span><span class="muted" style="letter-spacing:12px">─☐✕</span></div>
+  ${w.bar ? `<div class="bars"><div class="tb">${w.bar}</div></div>` : ''}${w.over || ''}
+  <div class="mid"><div class="act">${['files', 'search', 'scm', 'debug', 'test'].map(i => icon(i, w)).join('')}<span style="flex:1"></span>${['help', 'gear'].map(i => icon(i, w)).join('')}</div>
+  <div class="left" style="width:${w.wide || 265}px">${w.left}</div><div class="center"><div class="tabrow">${tabs(w.tabs, w.tab)}${w.bar ? '' : `<span class="play">▷ ⌄ ${w.playNote || ''}</span>`}</div>${w.center}
+  ${w.bottom ? `<div class="bottom" style="height:${w.low || 170}px">${w.bottom}</div>` : ''}</div>${w.right ? `<div class="left" style="width:200px;border-right:0;border-left:1px solid var(--line);background:var(--win)">${w.right}</div>` : ''}</div>
+  <div class="status">${w.status || `<span>⎇ modules-trial</span><span>⊗ 0 ⚠ 0</span><span class="grow"></span><span>Ln 74, Col 5</span><span>Code page 437</span>`}</div></div>`;
+const BADGE = { files: 1, scm: 4 };
+const box = (text, typed) => `<div style="padding:2px 9px 6px"><div class="field ${typed ? 'at' : 'muted'}">${text}</div></div>`;
+const FOOT = '<h6>› OUTLINE</h6><h6>› TIMELINE</h6>';
+const files = (body, foot = FOOT, n1 = '', find = 'Find a file &nbsp; Ctrl+P') => `<h5>FILES<i>···</i></h5>${box(find + ' ' + n1)}<h6>⌄ CIVIL-WAR-STRATEGY<i>＋ ⊞ ⊟</i></h6><div class="rows" style="flex:1">${body}</div>${foot}`;
+const MARKED = (a = '', b = '') => [vrow(0, '›', 'ai'), vrow(0, '›', 'build', '', '', 'muted'), vrow(0, '›', 'commands'), vrow(0, '›', 'docs', '', '●', 'git'), vrow(0, '⌄', 'rules', '', '●', 'err'),
+  vrow(1, '›', 'army'), vrow(1, '', 'army.bm'), vrow(1, '', 'battle.bm'), vrow(1, '', `railroad.bm ${a}`, 'on', '1, M', 'err'), vrow(0, '›', 'tests', '', '●', 'git'),
+  vrow(0, '', 'cws.bas', '', `${b} <span class="ok">▷</span>`), vrow(0, '', 'notes.txt', '', 'U', 'new'), vrow(0, '', 'qb64rust.toml')].join('');
+const ERRORS = '<span>⎇ modules-trial</span><span class="err">⊗ 1</span><span>⚠ 0</span><span class="err">Line 74: a ) is missing</span><span class="grow"></span><span>Ln 74, Col 5</span><span>Code page 437</span>';
+const start = bar => full({ title: 'railroad.bm - civil-war-strategy', high: 520, view: 'files', badge: BADGE, bar, playNote: num(3), left: files(MARKED(num(1), num(2))),
+  tabs: ['cws.bas', '~battle.bm', '<i>railroad.bm</i>'], tab: '<i>railroad.bm</i>', center: crumbs('rules', 'railroad.bm', 'railroad_capacity') + code(BROKEN), status: ERRORS });
+const vfile = (name, folder, letter, on) => vrow(1, '', `${name} <span class="muted">${folder}</span>`, on ? 'on' : '', letter, letter === 'U' ? 'new' : 'git');
+const OLD = [74, '    railroad_capacity = kept_between(capacity, max_capacity \\ rail_least_divisor, max_capacity)', { cls: 'bad', g: '-' }];
+const NEW = [74, '    railroad_capacity = kept_between(capacity, 0, max_capacity)', { cls: 'plus', g: '+' }];
+const part = [...rail(64, 73)];
+const beside = (left, right) => `<div style="display:flex;flex:1;min-height:0"><div style="flex:1;min-width:0;border-right:1px solid var(--line);display:flex">${code([...part, left, [75, 'END FUNCTION']])}</div><div style="flex:1;min-width:0;display:flex">${code([...part, right, [75, 'END FUNCTION']])}</div></div>`;
+const when = (sign, what, ago, on) => `<div class="row ${on ? 'on' : ''}"><span class="muted">${sign}</span><span class="grow">${what}</span><span class="muted">${ago}</span></div>`;
+const RENAME = name => vrow(0, '›', 'ai') + vrow(0, '›', 'commands') + vrow(0, '⌄', 'rules') + vrow(1, '›', 'army') + vrow(1, '', name, 'on') + vrow(1, '', 'battle.bm') + vrow(1, '', 'city.bm') + vrow(0, '›', 'tests') + vrow(0, '', 'cws.bas', '', '<span class="ok">▷</span>');
+const tested = (d, c, m, t, on, right = '') => `<div class="row ${on ? 'on' : ''}" style="padding-left:${6 + d * 12}px"><span class="muted" style="width:9px">${c}</span><span class="${m === '✓' ? 'ok' : 'err'}">${m}</span><span class="grow">${t}</span><span>${right}</span></div>`;
+const section = (name, ...body) => `<h6>⌄ ${name}</h6><div class="rows">${body.join('')}</div>`;
+
+/** A whole window in our first layout: three panels with tabs that have words. */
+const own = w => `<div class="cut" style="height:${w.high || 520}px"><div class="bars"><div class="m" style="height:31px">${MENU.map(x => `<span>${x}</span>`).join('')}<span class="grow muted" style="text-align:center">${w.title} - QB64Rust</span><span class="muted" style="letter-spacing:12px">─☐✕</span></div><div class="tb">${w.bar || TOOLS}</div></div>${w.over || ''}
+  <div class="mid"><div class="left" style="width:${w.wide || 240}px">${w.left}</div><div class="center">${tabs(w.tabs, w.tab)}${w.center}${w.bottom ? `<div class="bottom" style="height:${w.low || 170}px">${w.bottom}</div>` : ''}</div>
+  ${w.right ? `<div class="left" style="width:${w.rightWide || 260}px;border-right:0;border-left:1px solid var(--line)">${w.right}</div>` : ''}</div>
+  <div class="status">${w.status || '<span class="ok">OK</span><span class="grow"></span><span class="muted">Code page 437</span>'}</div></div>`;
+const PANEL = (body, find = 'Find a file &nbsp; Ctrl+P') => ptabs(LEFT, 'Files') + head(find) + rows(body);
+const OWN_TREE = TREE(1).join('') + node(0, '', 'qb64rust.toml');
+/** What changed, in one column: a window this narrow has no room for two. */
+const inline = [...part, OLD, NEW, [75, 'END FUNCTION']];
+const OWN_RENAME = name => [node(0, '›', 'ai'), node(0, '›', 'commands'), node(0, '⌄', 'rules'), node(1, '›', 'army'), node(1, '', name, '', 'on'), node(1, '', 'battle.bm'), node(1, '', 'city.bm'), node(0, '›', 'tests'), node(0, RUNS, 'cws.bas', 'main program')].join('');
+const viewMenu = on => `<div class="pop" style="left:126px;top:30px;width:215px"><div>Files <span class="muted">Ctrl+Shift+E</span></div><div>Outline <span class="muted">Ctrl+Shift+O</span></div><div>Changes</div><div>Tests</div><hr><div class="on">${on ? '✓' : '&nbsp;&nbsp;'} Toolbar</div></div>`;
+const VTITLE = { title: 'cws.bas - civil-war-strategy', high: 440, wide: 215, view: 'files', bar: TOOLS, tabs: ['cws.bas'], tab: 'cws.bas' };
+
+const SCREENS = [
+{ name: 'The window', title: 'The window',
+  pairs: [[own({ title: 'railroad.bm - civil-war-strategy', left: PANEL(OWN_TREE), tabs: ['cws.bas', '● battle.bm', '<i>railroad.bm</i>'], tab: '<i>railroad.bm</i>', center: code(BROKEN), status: MISSING }), start(TOOLS)]],
+  left: 'Panels have tabs with words. At the right of a row: a red number is errors, ● is unsaved, a blue dot is changed since the last commit.',
+  notes: ['VS Code\'s marks: the name changes color, and letters follow it. A number is errors, M is modified, U is new to Git. A folder has a dot. The 1 on the Files icon counts unsaved files.',
+    '▷ marks the program that Run starts, in the column of M and U. A changed one shows both: ▷ M. The box above the tree is kept from the earlier proposal.'],
+  more: 'The icons are Files, Search, Changes, Run and Debug, and Tests, with Help and Settings at the bottom. The SUBs list becomes OUTLINE, below the tree.' },
+
+{ name: 'Hiding the toolbar', title: 'The toolbar, shown and hidden', heads: ['Shown, as at the first start', 'Hidden'],
+  pairs: [[start(TOOLS).replace('<div class="mid">', viewMenu(1) + '<div class="mid">').replace(num(1), '').replace(num(2), ''), start('').replace(num(1), '').replace(num(2), '').replace(num(3), num(1))]],
+  left: 'View, Toolbar hides it. So does a right-click on the toolbar itself. The IDE remembers it for the next start.',
+  notes: ['With the toolbar hidden, Run stands at the right of the tabs, as in VS Code. While the program is stopped, Continue, Step, Into, Out and Stop stand there. F5 and the menus work as before.'], more: '' },
+
+{ name: 'Rename a file', title: 'Rename a file',
+  pairs: [[own({ title: VTITLE.title, high: 440, left: PANEL(OWN_RENAME('<span class="in" style="padding:0 5px">army_rules.bm</span>'), 'Find a file'), tabs: ['cws.bas'], tab: 'cws.bas', center: code(INCLUDES('rules/army.bm')),
+      over: '<div class="pop" style="left:200px;top:150px;width:235px"><div>Open <span class="muted">Enter</span></div><hr><div>New File…</div><div>New Folder…</div><hr><div class="on">Rename… <span class="muted">F2</span></div><div>Duplicate</div><div>Move to the Recycle Bin… <span class="muted">Del</span></div><hr><div>History of This File</div><div>Copy the Path</div><div>Show in Explorer</div></div>' }),
+    full({ ...VTITLE, left: files(RENAME('<span class="field at" style="padding:0 4px">army_rules.bm</span>'), '', '', 'Find a file'), center: code(INCLUDES('rules/army.bm')),
+      over: '<div class="pop" style="left:240px;top:115px;width:235px"><div>New File...</div><div>New Folder...</div><div>Reveal in File Explorer</div><hr><div>Open Timeline</div><hr><div>Cut <span class="muted">Ctrl+X</span></div><div>Copy <span class="muted">Ctrl+C</span></div><div>Paste <span class="muted">Ctrl+V</span></div><hr><div>Copy Path</div><hr><div class="on">Rename... <span class="muted">F2</span></div><div>Delete <span class="muted">Delete</span></div></div>' })],
+    [own({ title: VTITLE.title, high: 440, left: PANEL(OWN_RENAME('army_rules.bm'), 'Find a file'), tabs: ['cws.bas'], tab: 'cws.bas',
+      center: '<div class="ask"><b>2 files include army.bm by its old name.</b><br>cws.bas, line 208, and tests\\rules_test.bas, line 4661. Until they change, neither builds.<p><span class="btn go">Change Both Lines</span> <span class="btn">Leave Them</span> <span class="btn">Undo the Rename</span></p></div>' + code(INCLUDES('rules/army.bm', { cls: 'bad' })), status: '<span class="err">cws.bas, line 208: the included file was not found</span>' }),
+    full({ ...VTITLE, left: files(RENAME('army_rules.bm'), '', '', 'Find a file'), center: code(INCLUDES('rules/army.bm')),
+      over: `<div class="pop" style="left:200px;right:110px;top:160px;padding:16px 18px;white-space:normal"><b>Change the lines that include army.bm? ${num(1)}</b><p style="margin:8px 0">cws.bas, line 208<br>tests\\rules_test.bas, line 4661</p><span class="btn go">Change 2 Lines</span> <span class="btn">Leave Them</span> <span class="btn">Always Change Them</span></div>` })]],
+  left: 'Our own menu, with fewer lines and plainer words. The question stands above the code and waits there.',
+  notes: ['VS Code\'s menu, with Cut, Copy and Paste of files. The question is a dialog, as VS Code asks it for TypeScript. For BASIC it needs an addition to our language server.'], more: '' },
+
+{ name: 'Commit', title: 'See what changed, and commit it',
+  pairs: [[own({ title: 'railroad.bm: changes - civil-war-strategy', wide: 255, left: ptabs(['Files', 'SUBs', 'Changes'], 'Changes') + rows('<div class="row muted">On modules-trial</div>', change(0, 'railroad.bm', 'rules', 'changed', 1), change(1, 'rules_test.bas', 'tests', 'changed'), change(0, 'design-review.md', 'docs', 'changed'), change(0, 'notes.txt', '', 'new'), '<div class="row muted">Ticked files go into the commit.</div>') + '<span class="grow"></span><div class="msg">Let a railroad carry nothing</div><div class="row" style="padding-bottom:7px"><span class="btn go">Commit 1 file</span></div>',
+      tabs: ['cws.bas', 'railroad.bm: changes'], tab: 'railroad.bm: changes', center: code(inline) }),
+    full({ title: 'railroad.bm (working tree) - civil-war-strategy', high: 520, wide: 255, view: 'scm', badge: BADGE, bar: TOOLS,
+      left: `<h5>CHANGES<i>···</i></h5><div style="padding:0 9px"><div class="field at">Let a railroad carry nothing</div><div class="big" style="margin:7px 0"><span class="grow">✓ Commit</span><span>⌄</span></div></div>
+      <div class="rows"><div class="row">⌄ <span class="grow">Staged Changes</span><span class="count">1</span></div>${vfile('rules_test.bas', 'tests', 'M')}<div class="row">⌄ <span class="grow">Changes ${num(1)}</span><span class="count">3</span></div>${vfile('railroad.bm', 'rules', '↶ ＋ M', 1)}${vfile('design-review.md', 'docs', 'M')}${vfile('notes.txt', '', 'U')}</div>`,
+      tabs: ['cws.bas', 'railroad.bm (working tree)'], tab: 'railroad.bm (working tree)', center: `<div class="crumbs">rules › railroad.bm ${num(2)}</div>` + code(inline) })]],
+  left: 'One list. A tick puts the file into the commit, and the button says how many go.',
+  notes: ['Two lists. Under the mouse a row has ＋ to stage it and ↶ to undo its changes; a staged row has − to take it back out.',
+    'In a wide window the old text stands at the left and the new at the right. In a narrow one, as here, one is below the other. VS Code does the same.'],
+  more: 'Both mark changed lines in the ordinary editor with a blue bar. Push and Pull are in neither: I would add them later.' },
+
+{ name: 'File history', title: 'What was this file before?',
+  pairs: [[own({ title: 'railroad.bm - civil-war-strategy', wide: 200, left: ptabs(['Files', 'SUBs'], 'Files') + head('Find a file') + rows(node(0, '⌄', 'rules', '', '', DOT), node(1, '', 'army.bm'), node(1, '', 'battle.bm'), node(1, '', 'railroad.bm', '', 'on', DOT), node(0, '›', 'tests', '', '', DOT), node(0, RUNS, 'cws.bas')),
+      tabs: ['railroad.bm'], tab: 'railroad.bm', center: code(ALL), rightWide: 285,
+      right: ptabs(['Help', 'History'], 'History') + rows('<div class="row muted"><span class="ck y">✓</span>Saved versions <span class="ck y">✓</span>Commits</div>', versions([['2026-12-29 10:42', 'saved'], ['2026-12-29 10:15', 'saved'], ['2026-12-01', 'Replace hand-written clamps…', 1], ['2026-11-29', 'Name one-letter locals…'], ['2026-11-28', 'Double the screen and…']]))
+        + `<div style="padding:6px 10px"><span class="btn small">Restore</span> <span class="btn small">Everything in This Commit</span></div>${code([[74, '…max_capacity \\ rail_least_divisor…', { cls: 'bad', g: '-' }], [74, '…kept_between(capacity, 0, max…', { cls: 'plus', g: '+' }]])}` }),
+    full({ title: 'railroad.bm - civil-war-strategy', high: 520, wide: 255, view: 'files', badge: { scm: 4 }, bar: TOOLS,
+      left: files([vrow(0, '⌄', 'rules', '', '●', 'git'), vrow(1, '', 'army.bm'), vrow(1, '', 'battle.bm'), vrow(1, '', 'railroad.bm', 'on', 'M', 'git'), vrow(0, '›', 'tests', '', '●', 'git'), vrow(0, '', 'cws.bas', '', '<span class="ok">▷</span>')].join(''),
+        `<h6>› OUTLINE</h6><h6>⌄ TIMELINE &nbsp;<span class="muted" style="font-weight:400">railroad.bm</span> ${num(1)}</h6><div class="rows">${when('○', 'File Saved', '9 mins')}${when('○', 'File Saved', '36 mins')}${when('●', 'Replace hand-written clamps…', '4 wks', 1)}${when('●', 'Name one-letter locals for…', '1 mo')}${when('●', 'Double the screen and brin…', '1 mo')}</div>`),
+      tabs: ['railroad.bm', 'railroad.bm (4 wks ago)'], tab: 'railroad.bm (4 wks ago)', center: `<div class="crumbs">rules › railroad.bm ${num(2)}</div>` + code(inline) })]],
+  left: 'The History panel that exists today, at the right, with commits added to it. The differences stand below the list, and the code stays in front.',
+  notes: ['Below the tree. ○ is a version you saved, ● is a commit. It follows the file in front, and replaces the History panel.',
+    'A click opens the differences in a tab, with the whole width. A right-click on a saved version offers Restore.'], more: '' },
+
+{ name: 'Stopped', title: 'The program is stopped at a breakpoint', heads: ['As built today', 'The same, in the new window'],
+  pairs: [[own({ title: 'railroad.bm - civil-war-strategy (stopped)', bar: STOPPED, left: ptabs(['Files', 'SUBs', 'Call Stack'], 'Call Stack') + rows('<div class="row on"><span class="grow">railroad_capacity</span><span class="muted">railroad.bm 74</span></div>'),
+      tabs: ['railroad.bm'], tab: 'railroad.bm', center: code(rail(60, 75, { g: '<span class="red"></span>', cls: 'halt' })), rightWide: 230,
+      right: ptabs(['Variables', 'Watch', 'Help'], 'Variables') + rows('<div class="row muted">FUNCTION railroad_capacity</div>', '<div class="row">BASE_CITIES = 11</div>', '<div class="row">MAX_CAPACITY = 40</div>', '<div class="row">CAPACITY = -35</div>'), status: 'Stopped at railroad.bm, line 74, in railroad_capacity' }),
+    full({ title: 'railroad.bm - civil-war-strategy (stopped)', high: 520, wide: 255, view: 'debug', bar: STOPPED,
+      left: `<h5>RUN AND DEBUG<i>···</i></h5>${section('CALL STACK ' + num(1), '<div class="row on"><span class="grow">railroad_capacity</span><span class="muted">railroad.bm 74</span></div>')}${section('BREAKPOINTS', '<div class="row"><span class="red"></span><span class="grow">railroad.bm <span class="muted">capacity &lt; 0</span></span><span class="muted">74</span></div>')}`,
+      right: ptabs(['Variables', 'Watch', 'Help'], 'Variables') + rows('<div class="row muted">FUNCTION railroad_capacity ' + num(2) + '</div>', '<div class="row">BASE_CITIES = 11</div>', '<div class="row">MAX_CAPACITY = 40</div>', '<div class="row">CAPACITY = -35</div>'),
+      tabs: ['railroad.bm'], tab: 'railroad.bm', center: crumbs('rules', 'railroad.bm', 'railroad_capacity') + code(rail(60, 75, { g: '<span class="red"></span>', cls: 'halt' })), status: 'Stopped at railroad.bm, line 74, in railroad_capacity' })]],
+  left: 'As it is built today. The call stack is at the left; variables and watches are tabs at the right.',
+  notes: ['Call Stack stays at the left. It and Breakpoints are the two parts of the Run and Debug view, since the left panel has icons now, not tabs.',
+    'Variables and Watch stay tabs at the right, beside Help.'], more: '' },
+
+{ name: 'Tests', title: 'A test fails',
+  pairs: [[own({ title: 'rules_test.bas - civil-war-strategy', left: ptabs(['Files', 'SUBs'], 'Files') + head('Find a file') + rows(node(0, '›', 'rules', '', '', DOT), node(0, '⌄', 'tests', '', '', DOT), node(1, '', 'rules_test.bas', '', 'on', DOT), node(0, RUNS, 'cws.bas', 'main program')),
+      tabs: ['railroad.bm', 'rules_test.bas'], tab: 'rules_test.bas', center: code(TEST('<span class="err">▶</span>', { cls: 'bad', after: '<span class="err late">expected 10, got 0</span>' })), low: 185,
+      bottom: ptabs(['Problems', 'Output', 'Tests'], 'Tests') + rows('<div class="row"><span class="btn small">Run All</span><span class="btn small">Run the Failed</span><span class="err">1 failed</span><span class="muted">319 passed</span></div>', testRow('✕', 'TestTraincapacityWithRealism', 'line 296: never less than half: expected 10, got 0', 1), testRow('✓', 'TestStarfinGivesEachSidesArmies', ''), testRow('✓', 'TestBub2SortsBrray', ''), testRow('✓', 'TestBubbleSortsTextsAndKeepsArrayBeside', '')), status: '<span class="err">1 of 320 tests failed</span>' }),
+    full({ title: 'rules_test.bas - civil-war-strategy', high: 520, wide: 255, view: 'test', badge: { scm: 4 }, bar: TOOLS,
+      left: `<h5>TESTS<i>▷ ···</i></h5>${box('Filter')}<div class="rows"><div class="row"><span class="err">1 failed</span><span class="muted">319 passed</span></div>${tested(0, '⌄', '✕', 'tests')}${tested(1, '⌄', '✕', 'rules_test.bas')}${tested(2, '', '✕', 'TestTraincapacityWithR…', 1, '▷ ' + num(1))}${tested(2, '', '✓', 'TestStarfinGivesEachSi…')}${tested(2, '', '✓', 'TestBub2SortsBrray')}${tested(2, '', '✓', 'TestBubbleSortsTextsAn…')}</div>`,
+      tabs: ['railroad.bm', 'rules_test.bas'], tab: 'rules_test.bas', center: crumbs('tests', 'rules_test.bas') + code(TEST('<span class="err">⊗</span>', { cls: 'bad', after: '<span class="flag">expected 10, got 0</span>' })), low: 135,
+      bottom: `<div class="under"><span>PROBLEMS</span><span>OUTPUT</span><span class="on">TEST RESULTS ${num(2)}</span></div><div class="rows"><div class="row"><span class="btn small">Run All</span><span class="btn small">Run the Failed</span><span class="btn small">Step Through This Test</span></div>${testRow('✕', 'TestTraincapacityWithRealism', 'line 296: never less than half: expected 10, got 0', 1)}</div>`, status: '<span>⎇ modules-trial</span><span class="err">1 of 320 tests failed</span>' })]],
+  left: 'One list at the bottom with every test. The tree at the left stays on the files.',
+  notes: ['Both, as you suggested. The tree lists every test; under the mouse a row has ▷ to run it alone.',
+    'The list at the bottom shows only what failed, with the whole message.'], more: '' },
+];
+
+// ----------------------------------------------------------------- the page
+document.getElementById('nav').innerHTML = SCREENS.map((t, i) => `<a href="#${i + 1}">${i + 1}. ${t.name}</a>`).join('');
+const HEADS = ['Claude\'s earlier proposal', 'Chosen: VS Code\'s way'];
+document.getElementById('main').innerHTML = SCREENS.map((t, i) => `<section id="${i + 1}"><h2>${i + 1}. ${t.title}</h2>
+  ${t.pairs.map((pair, k) => `<div class="two step">${pair.map((html, side) => `<figure>${k ? '' : `<div class="who"><b>${(t.heads || HEADS)[side]}</b></div>`}${html}${k < t.pairs.length - 1 ? '' : `<figcaption>${side ? `<ol class="notes">${t.notes.map((x, j) => `<li>${num(j + 1)}${x}</li>`).join('')}</ol>` : t.left}</figcaption>`}</figure>`).join('')}</div>`).join('')}
+  ${t.more ? `<p class="more">${t.more}</p>` : ''}</section>`).join('');
+const themes = [...document.querySelectorAll('.themes button')];
+function paint(name) {
+  document.body.className = name;
+  themes.forEach(b => b.classList.toggle('on', b.dataset.c === name));
+}
+themes.forEach(b => { b.onclick = () => paint(b.dataset.c); });
+const asked = new URLSearchParams(location.search);
+paint(asked.get('colors') || '');
+if (asked.has('only')) document.querySelectorAll('section').forEach(s => { s.hidden = !asked.get('only').split(',').includes(s.id); });
+if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+</script>
+</body>
+</html>
