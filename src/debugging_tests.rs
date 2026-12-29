@@ -591,6 +591,71 @@ fn a_breakpoint_set_while_the_program_runs_is_told_at_once(cx: &mut TestAppConte
     assert_eq!(game.told("game.bas"), Vec::<u64>::new());
 }
 
+/// Chooses Save As and this name.
+fn save_as(game: &Game, cx: &mut TestAppContext, name: &str) {
+    game.fixture.dialogs.answer(game.fixture.scratch.0.join(name));
+    game.fixture.choose(cx, "File", "Save As…");
+}
+
+/// The program that runs is the old file's: it keeps that one's breakpoints, and has none of the new file's.
+#[gpui_kit::test]
+fn save_as_leaves_the_running_program_the_old_file(cx: &mut TestAppContext) {
+    let game = Game::open(cx);
+    f9(&game.fixture, cx, 5);
+    game.start(cx);
+    save_as(&game, cx, "copy.bas");
+    assert_eq!(game.fixture.files(cx), "[copy.bas]");
+    assert_eq!(game.margin(cx), "5○");
+    assert_eq!(game.told("game.bas"), [5]);
+    // What the debugger says of the old file's breakpoint does not move the new file's.
+    game.event(
+        cx,
+        "breakpoint",
+        json!({ "reason": "changed", "breakpoint": { "id": 5, "verified": true, "line": 7 } }),
+    );
+    assert_eq!(game.margin(cx), "5○");
+    f9(&game.fixture, cx, 5);
+    assert_eq!(game.told("game.bas"), [5]);
+    f9(&game.fixture, cx, 5);
+    game.end(cx, 0);
+    assert_eq!(game.margin(cx), "5●");
+}
+
+/// The breakpoints of a program never saved go to its new file, so the program that runs has none any more.
+#[gpui_kit::test]
+fn the_first_save_takes_the_breakpoints_from_the_running_program(cx: &mut TestAppContext) {
+    let game = Game::open(cx);
+    game.fixture.choose(cx, "File", "New");
+    game.fixture.type_first(cx, "x = 1\nx = 2\nx = 3\n");
+    f9(&game.fixture, cx, 2);
+    // Its file in the temporary folder is the one with the highest number.
+    let folder = game.fixture.scratch.0.join("untitled");
+    let files = std::fs::read_dir(folder).unwrap().map(|file| file.unwrap().path());
+    let path = files.max().unwrap();
+    let exe = crate::compiler::executable_for(&path);
+    let symbols = json!({ "files": [{ "path": path }] }).to_string();
+    std::fs::write(format!("{}.debug.json", exe.display()), symbols).unwrap();
+    game.start_exe(cx, exe, First::Breakpoint);
+    game.event(cx, "initialized", Value::Null);
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert_eq!(game.told(name), [2]);
+    save_as(&game, cx, "mine.bas");
+    assert_eq!(game.told(name), Vec::<u64>::new());
+    assert_eq!(game.margin(cx), "2○");
+}
+
+/// Save As over a file of the program: that file has other breakpoints now.
+#[gpui_kit::test]
+fn save_as_over_a_file_of_the_running_program_tells_its_breakpoints(cx: &mut TestAppContext) {
+    let game = Game::open(cx);
+    game.fixture.open_file(cx, "other.bm", TURN);
+    f9(&game.fixture, cx, 3);
+    game.start(cx);
+    save_as(&game, cx, "turn.bm");
+    assert_eq!(game.told("turn.bm"), [3]);
+    assert_eq!(game.margin(cx), "3●");
+}
+
 #[gpui_kit::test]
 fn a_breakpoint_moves_to_the_line_that_can_stop(cx: &mut TestAppContext) {
     let game = Game::open_with(cx, |debugger| {

@@ -39,18 +39,15 @@ in this repo's `docs\DECISIONS.md`.
 |---|---|
 | The purpose of the whole project: "a QB64 programmer installs one thing … and has an editor, a compiler and a debugger" | 2026-10-26 |
 | QB64pe's text-mode IDE is not ported | 2026-10-02 |
-| There is an IDE of our own beside the VS Code extension, which stays | 2026-12-21: "Yes" |
-| It is built on gpui, native Rust, with the code editor of `gpui-component` | 2026-12-21: "gpui" |
-| It lives in this repo, apart from QB64Rust | 2026-12-21: "we will not move the ide into the main repo" |
-| Windows comes first | 2026-12-21: "Windows is first" |
-| **It is for anyone, and it does not send people to VS Code** | 2026-12-21: "I don't think we want to move people to VS Code? The editor should be an experience for anyone who wants it." |
+| There is an IDE of our own beside the VS Code extension, which stays | 2026-12-21 |
+| It is built on gpui, native Rust, with the code editor of `gpui-component` | 2026-12-21 |
+| It lives in this repo, apart from QB64Rust | 2026-12-21 |
+| Windows comes first | 2026-12-21 |
+| **It is for anyone, and it does not send people to VS Code** | 2026-12-21 |
 | **It is a full-featured IDE** | 2026-12-21: "We want a full-featured IDE, not some crippled beginner toy." |
-| **Its default keys are today's common ones**, not QB64pe's | 2026-12-21: "default keys should be today's common ones" |
-| **F5 runs the program with the debugger, and Ctrl+F5 without** | 2026-12-21: "yes, F5 with debugger, Ctrl+F5 without" |
-| **Six features from the survey of 62 IDEs join §6**, and the survey's other ideas go into §6's "Later" rows (§6a) | 2026-12-21: "add the panel's picks to the IDE study" |
-
-The last two rows corrected this study's first draft, which put the beginner first, sent everyone else to
-VS Code, and had a table of features left out.
+| **Its default keys are today's common ones**, not QB64pe's | 2026-12-21 |
+| **F5 runs the program with the debugger, and Ctrl+F5 without** | 2026-12-21 |
+| **Six features from the survey of 62 IDEs join §6**, and the survey's other ideas go into §6's "Later" rows (§6a) | 2026-12-21 |
 
 Why an IDE at all, in the user's words: "VSC is good, but it's also not super beginner friendly"
 (2026-12-20), and "Part of BASIC is how easy and intuitive it is to use, and VSC doesn't feel 100% easy and

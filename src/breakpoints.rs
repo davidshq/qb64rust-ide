@@ -240,7 +240,9 @@ impl Breakpoints {
 
     /// Save As: the file `to` gets the breakpoints of `from`, whose own stay when it `stays`.
     pub fn saved_as(&mut self, from: &Path, to: &Path, stays: bool) {
-        let marks = self.of(from).to_vec();
+        // The debugger's numbers are those of the old file's.
+        let marks = self.of(from).iter().map(|mark| Mark { number: None, ..*mark });
+        let marks: Vec<_> = marks.collect();
         if !stays {
             self.files.retain(|file| !same_path(&file.path, from));
         }

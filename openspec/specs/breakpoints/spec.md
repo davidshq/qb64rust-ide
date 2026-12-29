@@ -68,6 +68,14 @@ stopped or not.
 - **WHEN** the program loops over line 5 without end and the user sets a breakpoint there
 - **THEN** the program stops on line 5
 
+#### Scenario: A program saved for the first time while it runs
+- **WHEN** a program never saved runs with a breakpoint on line 2, and the user saves it as `mine.bas`
+- **THEN** the running program does not stop there any more, and the mark in `mine.bas` is hollow until it ends
+
+#### Scenario: Save As while the program runs
+- **WHEN** `game.bas` runs with a breakpoint on line 5, and the user saves it as `copy.bas`
+- **THEN** the running program keeps the breakpoint of `game.bas`, and the mark in `copy.bas` is hollow until it ends
+
 ### Requirement: A breakpoint shows where the program can stop
 
 When the program cannot stop on a breakpoint's line, such as a remark, but can on a later one, the mark SHALL move there. A

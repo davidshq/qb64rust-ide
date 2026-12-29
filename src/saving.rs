@@ -330,6 +330,7 @@ impl Ide {
         self.places.renamed(&self.tabs[ix].path, &path);
         self.move_run_options(ix, &path, cx);
         let tab = &mut self.tabs[ix];
+        let old = tab.path.clone();
         if !same_path(&tab.path, &path) {
             self.breakpoints.saved_as(&tab.path, &path, tab.named);
             // The old file is as it was last saved.
@@ -347,6 +348,10 @@ impl Ide {
             self.tabs[ix].declared = declared;
         } else if let Some(document) = &tab.document {
             document.open(file_uri(&path), format.encoding, &text);
+        }
+        if !same_path(&old, &path) {
+            self.breakpoints_changed(&old, window, cx);
+            self.breakpoints_changed(&path, window, cx);
         }
         self.remember_recent(&path);
         self.written(ix, &bytes, unkept, cx);
