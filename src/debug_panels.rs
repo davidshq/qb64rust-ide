@@ -439,6 +439,9 @@ impl Ide {
 
     /// Debug, Watch This Name: the variable, the element or the member at the cursor.
     pub(super) fn watch_name(&mut self, _: &WatchName, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.basic_in_front(cx) {
+            return;
+        }
         let (text, offset) = self.cursor_text(cx);
         let start = text[..offset].rfind('\n').map_or(0, |end| end + 1);
         let line = text[start..].lines().next().unwrap_or_default();

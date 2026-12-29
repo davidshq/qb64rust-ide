@@ -26,7 +26,7 @@ use crate::assets::Assets;
 use crate::compiler::{Built, Message, Severity};
 use crate::dap_client::StandIn;
 use crate::debugging_tests::with_values;
-use crate::menus::{ShowBreakpoints, ToggleBreakpoint};
+use crate::menus::{ShowBreakpoints, ShowFiles, ToggleBreakpoint};
 use crate::session::Session;
 use crate::settings::{Colors, Settings};
 use crate::setup::Setup;
@@ -215,6 +215,45 @@ fn a_breakpoint_is_drawn_beside_its_line_in_every_theme() {
         let background = color_at(&image, first.right() + px(400.), first.bottom() + px(100.));
         let drawn = [ink(&image, first, background), ink(&image, second, background)];
         assert!(drawn[0] > 60 && drawn[1] == 0, "{name}: {drawn:?} pixels of ink");
+    }
+}
+
+/// The tree of files is drawn, with the file in front marked, in the colors of every theme.
+#[test]
+fn the_files_are_drawn_in_every_theme() {
+    let mut cx = context();
+    let scratch = Scratch::new();
+    for (name, text) in [
+        ("cws/cws.bas", "PRINT 1\n"),
+        ("cws/qb64rust.toml", ""),
+        ("cws/commands/army.bm", "SUB army\nEND SUB\n"),
+        ("cws/commands/navy.bm", ""),
+        ("cws/draw/map.bm", ""),
+    ] {
+        let path = scratch.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let files = ["cws/cws.bas", "cws/commands/army.bm"].map(|name| scratch.0.join(name));
+    let (window, _ide) = open_with(&mut cx, &scratch, |setup| setup.files.extend(files));
+    bounds(&mut cx, window, "status");
+    cx.update_window(window, |_, window, cx| window.dispatch_action(Box::new(ShowFiles), cx))
+        .unwrap();
+    cx.run_until_parked();
+    for (colors, name) in THEMES {
+        set_colors(&mut cx, window, colors);
+        let panel = bounds(&mut cx, window, "left-panel");
+        let [folder, front, other] = [0usize, 1, 2].map(|ix| bounds(&mut cx, window, ("file", ix)));
+        let image = picture(&mut cx, window, &format!("files-{name}"));
+        for row in [folder, front, other] {
+            assert!(
+                row.left() >= panel.left() && row.right() <= panel.right(),
+                "{name}: {row:?}"
+            );
+            let background = color_at(&image, row.right() - px(20.), row.center().y);
+            let drawn = ink(&image, row, background);
+            assert!(drawn > 30, "{name}: {drawn} pixels of ink");
+        }
     }
 }
 

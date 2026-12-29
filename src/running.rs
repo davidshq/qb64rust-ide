@@ -11,7 +11,8 @@ use super::debugging::{First, Session};
 use super::tabs::Tab;
 use super::{BottomTab, Ide, Status, no_compiler, status_label};
 use crate::compiler::{self, Severity};
-use crate::files::{Encoding, name_of, same_path};
+use crate::files::{Encoding, is_basic, name_of, same_path};
+use crate::folder::contains;
 use crate::menus::{
     BuildProgram, CheckProgram, CloseArguments, OwnConsole, RunPlain, RunProgram, SetArguments, StopProgram,
 };
@@ -116,6 +117,9 @@ impl Ide {
     /// is none (design D2 of `files-and-session`).
     pub(super) fn program_to_run(&self) -> Result<PathBuf, String> {
         let tab = self.tab();
+        if !tab.is_basic() {
+            return Err(format!("{} is not a program", tab.name()));
+        }
         if let Some(program) = &tab.program {
             return Ok(program.clone());
         }
@@ -203,10 +207,16 @@ impl Ide {
             let program = tab.program.as_deref().unwrap_or(&tab.path);
             same_path(&tab.path, &source) || same_path(program, &source)
         };
+        // The server tells of BASIC files only which program they belong to, and a program can include any file. One
+        // that the user did not change is left alone: the program may write it, or the user may have deleted it.
+        let may_be_included = |tab: &Tab| {
+            let folder = source.parent();
+            tab.named && !is_basic(&tab.path) && folder.is_some_and(|folder| contains(folder, &tab.path))
+        };
         let to_save: Vec<u64> = self
             .tabs
             .iter()
-            .filter(|tab| of_program(tab) && (tab.changed() || !tab.named))
+            .filter(|tab| of_program(tab) && (tab.changed() || !tab.named) || may_be_included(tab) && tab.edited())
             .map(|tab| tab.id)
             .collect();
         if !to_save.into_iter().all(|id| self.write(id, window, cx)) {
@@ -272,6 +282,7 @@ impl Ide {
             self.console = None;
         }
         self.show_output_text(window, cx);
+        self.files_may_have_changed(cx);
         if !self.messages.is_empty() {
             self.show_bottom(BottomTab::Problems, cx);
         }

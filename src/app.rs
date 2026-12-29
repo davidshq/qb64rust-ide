@@ -1,7 +1,7 @@
 //! The window's state and its commands: the server, the panels and the places the user goes to. The open files are in
 //! `tabs.rs`, reading and writing them in `saving.rs`, building and running in `running.rs`, the tools that rest on the
-//! language server in `tools.rs`, help while typing in `typing.rs`, the Help tab in `help.rs`, the debugger in
-//! `debugging.rs` and `debug_panels.rs`, and how the rest is drawn in `layout.rs`.
+//! language server in `tools.rs`, help while typing in `typing.rs`, the Files tab in `files_panel.rs`, the Help tab in
+//! `help.rs`, the debugger in `debugging.rs` and `debug_panels.rs`, and how the rest is drawn in `layout.rs`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use serde_json::Value;
 use crate::book::Book;
 use crate::breakpoints::Breakpoints;
 use crate::compiler::{self, Message};
-use crate::files::{Encoding, same_path};
+use crate::files::{Encoding, name_of, same_path};
 use crate::history::History;
 use crate::lsp_client::{LspClient, path_of};
 use crate::menus::{CloseGoToLine, Debugging, Exit, GoBack, GoForward, GoToLine, MenuState, ShowOutput, ShowProblems};
@@ -37,6 +37,8 @@ use crate::snippets::{Session as Filling, Snippets};
 mod debug_panels;
 #[path = "debugging.rs"]
 mod debugging;
+#[path = "files_panel.rs"]
+mod files_panel;
 #[path = "help.rs"]
 mod help;
 #[path = "installation.rs"]
@@ -62,6 +64,7 @@ use debug_panels::ValuePanel;
 use debugging::Doing;
 #[cfg(test)]
 pub use debugging::First;
+use files_panel::FilesPanel;
 use help::Help;
 use running::{ArgumentsQuestion, Goal, Running};
 use saving::Versions;
@@ -100,7 +103,7 @@ pub enum Status {
 /// The three panels around the code, each with one job (study 01 §5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
-    /// Moving around the program: SUBs, Breakpoints and Call Stack.
+    /// Moving around the program: Files, SUBs, Breakpoints and Call Stack.
     Left,
     /// What is read beside the code: Help, History, Variables and Watch.
     Right,
@@ -111,6 +114,8 @@ pub enum Panel {
 /// The tabs of the left panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeftTab {
+    /// The folder of the program.
+    Files,
     /// The SUBs and FUNCTIONs of the program.
     Subs,
     /// The breakpoints of all files.
@@ -121,11 +126,12 @@ pub enum LeftTab {
 
 impl LeftTab {
     /// The tabs in the order they are drawn.
-    pub const ALL: [LeftTab; 3] = [LeftTab::Subs, LeftTab::Breakpoints, LeftTab::CallStack];
+    pub const ALL: [LeftTab; 4] = [LeftTab::Files, LeftTab::Subs, LeftTab::Breakpoints, LeftTab::CallStack];
 
     /// The tab's name.
     pub fn name(self) -> &'static str {
         match self {
+            LeftTab::Files => "Files",
             LeftTab::Subs => "SUBs",
             LeftTab::Breakpoints => "Breakpoints",
             LeftTab::CallStack => "Call Stack",
@@ -252,6 +258,7 @@ pub struct Ide {
     places: Places,
     go_to_line: Option<LineQuestion>,
     rename: Option<RenameQuestion>,
+    files: FilesPanel,
     /// The SUBs and FUNCTIONs of the open programs, in the order of the list.
     subs: Vec<Rc<Sub>>,
     /// What the names of the SUBs list are to contain.
@@ -379,6 +386,13 @@ impl Ide {
         let run_options = RunOptions::new(&setup.data);
         let breakpoints = Breakpoints::new(&setup.data);
         let help = Help::new(Book::of(setup.reference.as_deref()), window, cx);
+        let folder = restored.folder.filter(|folder| {
+            let there = folder.is_dir();
+            if !there {
+                problems.push(format!("The folder {} is gone", name_of(folder)));
+            }
+            there
+        });
         let mut ide = Self {
             menu_bar: AppMenuBar::new(cx),
             columns: cx.new(|_| ResizableState::default()),
@@ -405,6 +419,7 @@ impl Ide {
             places: Places::default(),
             go_to_line: None,
             rename: None,
+            files: FilesPanel::new(folder, cx),
             subs: Vec::new(),
             sub_filter,
             asking_subs: None,
@@ -465,13 +480,12 @@ impl Ide {
         let mut front = 0;
         problems.splice(0..0, restored.problems);
         for (ix, (state, text)) in restored.tabs.into_iter().enumerate() {
-            let path = state.path.clone();
             if ix == restored.front {
                 front = ide.tabs.len();
             }
             match ide.restore_tab(state, text, window, cx) {
-                Some(tab) => ide.tabs.push(tab),
-                None => problems.push(format!("{} was not found", path.display())),
+                Ok(tab) => ide.tabs.push(tab),
+                Err(why) => problems.push(why),
             }
         }
         if ide.tabs.is_empty() {
@@ -570,6 +584,9 @@ impl Ide {
         if let Some(session) = self.session().filter(|session| session.shows_stop()) {
             return Status::Stopped(session.says.clone());
         }
+        if !self.tab().is_basic() {
+            return Status::Ready;
+        }
         match &self.tab().errors {
             Some(errors) => errors.first().cloned().map_or(Status::Ok, Status::Error),
             None if self.client.is_none() && self.setup.compiler.is_none() => no_compiler(),
@@ -595,7 +612,10 @@ impl Ide {
     fn show_diagnostics(&mut self, params: &Value, window: &mut Window, cx: &mut Context<Self>) {
         // They come after each parse, for the files that are not open too.
         self.subs_may_have_changed(cx);
-        let Some(ix) = self.tab_of_uri(params) else { return };
+        // An include file may have any ending. With one that is not BASIC's it is shown as plain text.
+        let Some(ix) = self.tab_of_uri(params).filter(|ix| self.tabs[*ix].is_basic()) else {
+            return;
+        };
         let found: Vec<lsp_types::Diagnostic> = params
             .get("diagnostics")
             .cloned()
@@ -828,6 +848,7 @@ impl Ide {
             running: !self.programs.is_empty(),
             own_console: self.options_to_run().own_window,
             recent: self.recent_files.clone(),
+            folder_opened: self.files.folder.opened().is_some(),
             can_reopen: !self.closed.is_empty(),
             can_read_again: self.can_read_again(),
             encoding: self.tab().format.encoding,
@@ -920,6 +941,12 @@ impl Ide {
         let files = shown.map_or(&[][..], |state| state.read(cx).files());
         let lines = files.iter().flat_map(|file| file.source_lines());
         lines.map(|(_, line)| line.to_string()).collect::<Vec<_>>().join("\n")
+    }
+
+    /// Whether any file has a breakpoint, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn has_breakpoints(&self) -> bool {
+        self.breakpoints.files().next().is_some()
     }
 
     /// The text of each open file with whether it is changed, for the window's tests.

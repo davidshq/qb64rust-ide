@@ -4,7 +4,7 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::diff::Diff;
-use gpui_kit::component::input::{Editor, Escape, Input, Redo, Textarea, Undo};
+use gpui_kit::component::input::{Editor, Escape, GoToDefinition, Input, Redo, Textarea, ToggleCodeActions, Undo};
 use gpui_kit::component::label::Label;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -482,6 +482,7 @@ impl Ide {
             .on_click(cx.listener(|this, ix: &usize, _, cx| this.open_left(LeftTab::ALL[*ix], cx)))
             .children(tabs.iter().map(|tab| Tab::new().label(tab.name())));
         let body = match self.left_tab {
+            LeftTab::Files => self.render_files(cx),
             LeftTab::Subs => self.render_subs(cx),
             LeftTab::Breakpoints => self.render_breakpoints(cx),
             LeftTab::CallStack => self.render_call_stack(cx),
@@ -811,6 +812,7 @@ impl Render for Ide {
             handle.focus(window, cx);
         }
         self.fill_margin();
+        self.refresh_files(cx);
         if self.left_open && self.left_tab == LeftTab::Breakpoints {
             self.read_closed_files();
         }
@@ -838,6 +840,17 @@ impl Render for Ide {
                             cx.stop_propagation();
                         } else if this.is_filling() && !listing {
                             this.stop_filling(cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    // The editor does both by itself, and says nothing when it has nobody to ask.
+                    .capture_action(cx.listener(|this, _: &GoToDefinition, _, cx| {
+                        if !this.basic_in_front(cx) {
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .capture_action(cx.listener(|this, _: &ToggleCodeActions, _, cx| {
+                        if !this.basic_in_front(cx) {
                             cx.stop_propagation();
                         }
                     }))
@@ -928,6 +941,9 @@ impl Render for Ide {
             .on_action(cx.listener(Self::convert_to_utf8))
             .on_action(cx.listener(Self::convert_to_cp437))
             .on_action(cx.listener(Self::show_subs))
+            .on_action(cx.listener(Self::show_files))
+            .on_action(cx.listener(Self::open_folder))
+            .on_action(cx.listener(Self::close_folder))
             .on_action(cx.listener(Self::show_breakpoints))
             .on_action(cx.listener(Self::show_call_stack))
             .on_action(cx.listener(Self::show_variables))

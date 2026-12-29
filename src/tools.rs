@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::{BottomTab, Ide, LeftTab, Status, no_compiler};
 use crate::edits::{self, Applied};
-use crate::files::{OnDisk, choose_encoding, decode, name_of, same_path};
+use crate::files::{OnDisk, Unopened, assumed, choose_encoding, decode, name_of, read_to_open, same_path};
 use crate::lsp_client::path_of;
 use crate::menus::{CloseRename, FindUses, FormatFile, ParameterHint, Rename, ShowSubs};
 use crate::providers::{Document, answer};
@@ -165,8 +165,22 @@ fn count(n: usize, what: &str) -> String {
 }
 
 impl Ide {
-    /// The server's document of the file in front. Without a server the status line says what is missing.
+    /// Whether the file in front is BASIC. For plain text the status line says that it is not.
+    pub(super) fn basic_in_front(&mut self, cx: &mut Context<Self>) -> bool {
+        let basic = self.tab().is_basic();
+        if !basic {
+            let says = format!("{} is not BASIC", self.tab().name());
+            self.say(Status::Note(says), cx);
+        }
+        basic
+    }
+
+    /// The server's document of the file in front. For plain text, and without a server, the status line says why there
+    /// is none.
     pub(super) fn asked_document(&mut self, cx: &mut Context<Self>) -> Option<Rc<Document>> {
+        if !self.basic_in_front(cx) {
+            return None;
+        }
         let document = self.tab().document.clone();
         if document.is_none() {
             let why = if self.setup.compiler.is_none() {
@@ -383,7 +397,7 @@ impl Ide {
         }
         OnDisk::read(path).map_or_else(
             |_| String::new(),
-            |file| decode(&file.bytes, choose_encoding(&file.bytes, None)).0,
+            |file| decode(&file.bytes, choose_encoding(&file.bytes, assumed(path))).0,
         )
     }
 
@@ -394,6 +408,18 @@ impl Ide {
     }
 
     // The server's edits.
+
+    /// Why the server's `changes` cannot be made, if so. It reads plain text from the disk, so its places in such a file
+    /// with unsaved changes would be wrong.
+    fn unseen_by_server(&self, changes: &Changes) -> Result<(), String> {
+        let mut tabs = changes
+            .iter()
+            .filter_map(|(path, _)| Some(&self.tabs[self.tab_of(path)?]));
+        match tabs.find(|tab| !tab.is_basic() && tab.changed()) {
+            Some(tab) => Err(format!("{} has unsaved changes; save it first", tab.name())),
+            None => Ok(()),
+        }
+    }
 
     /// Makes the changes of the server in the open files, each file as one step of Undo, or none of them. `before` is
     /// the text each file had when the server was asked. Gives the number of files changed.
@@ -616,18 +642,21 @@ impl Ide {
             if closed.is_empty() || opened {
                 let places = changes.iter().map(|(_, edits)| edits.len()).sum();
                 let files = this
-                    .update_in(cx, |this, window, cx| this.make_changes(&changes, &before, window, cx))
+                    .update_in(cx, |this, window, cx| {
+                        this.unseen_by_server(&changes)?;
+                        this.make_changes(&changes, &before, window, cx)
+                    })
                     .map_err(gone)??;
                 return Ok((places, files));
             }
             // All are read before one is opened: a file that cannot be read stops the rename.
             let mut files = Vec::new();
             for path in closed {
-                let file = OnDisk::read(&path);
-                files.push((
-                    file.map_err(|e| format!("{} could not be read: {e}", path.display()))?,
-                    path,
-                ));
+                let file = read_to_open(&path).map_err(|why| match why {
+                    Unopened::Missing => format!("{} could not be read: it was not found", path.display()),
+                    why => why.says(&path),
+                })?;
+                files.push((file, path));
             }
             for (file, path) in files {
                 let declared = this.update(cx, |this, cx| this.ask_declared(&path, cx)).map_err(gone)?;
@@ -842,7 +871,10 @@ impl CodeActionProvider for QuickFixes {
             }
             ide.update_in(cx, |ide, window, cx| {
                 let changes = changes_of(&action["edit"]);
-                let made = changes.and_then(|changes| ide.make_changes(&changes, &before, window, cx));
+                let made = changes.and_then(|changes| {
+                    ide.unseen_by_server(&changes)?;
+                    ide.make_changes(&changes, &before, window, cx)
+                });
                 match made {
                     // The server has said why it made no edit.
                     Ok(0) if ide.server_said.is_some() => {}

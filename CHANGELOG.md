@@ -8,6 +8,11 @@ What changed in QB64Rust IDE. Each version carries its own copy of the compiler;
 - **The debugger.** F5 runs a program with it: the program stops at a breakpoint (F9), where a runtime error happens, or
   with Pause. Step through the lines with F10, F11 and Shift+F11, look at the call stack and the variables, watch names,
   and change a value. Ctrl+F5 runs without the debugger.
+- **The Files panel** (Ctrl+Shift+E) shows the folder of the program, and a click opens a file of it. File, Open Folder
+  keeps another folder there.
+- A file that is not BASIC, such as `qb64rust.toml` or a `README.md`, opens as plain text: no errors, no colors, and no
+  line added to it. Run saves it with the program when it is in the program's folder. A file that is not text, such as a
+  picture, or that is over 50 MB does not open, and the status line says why.
 - F5 leaves a larger program than before, built for the debugger. For one you give to others, use Build Only.
 - Check the Installation also tries the debugger.
 - The arrows beside the code fold whole blocks: a SUB, a loop, an IF, a CASE. Before, they stood beside the wrong lines.

@@ -11,7 +11,10 @@ use gpui_kit::*;
 use super::debug_panels::Margin;
 use super::tools::QuickFixes;
 use super::{FIRST_PROGRAM, Ide, Status};
-use crate::files::{Declared, Format, OnDisk, Stamp, choose_encoding, decode, hash, name_of, same_path};
+use crate::files::{
+    Declared, Format, OnDisk, Stamp, Unopened, assumed, choose_encoding, decode, hash, is_basic, name_of, read_to_open,
+    same_path,
+};
 use crate::lsp_client::{file_uri, path_of};
 use crate::menus::{CloseTab, NewProgram, NextTab, OpenProgram, OpenRecent, PreviousTab, ReopenTab, ScratchProgram};
 use crate::places::Place;
@@ -54,7 +57,7 @@ pub struct Tab {
     pub id: u64,
     /// Its text, cursor, scroll position and undo.
     pub editor: Entity<EditorState>,
-    /// The file as the language server knows it.
+    /// The file as the language server knows it. Plain text is not told to the server.
     pub document: Option<Rc<Document>>,
     /// The file. A program never saved lives in a file of its own in the temporary folder, so that the compiler and
     /// the server have a file to read.
@@ -63,10 +66,13 @@ pub struct Tab {
     pub named: bool,
     /// How the text is written.
     pub format: Format,
-    /// What QB64Rust says about the file's encoding, when it was asked.
+    /// What QB64Rust says about the file's encoding, when it was asked. Plain text is taken for declared as UTF-8.
     pub declared: Option<Declared>,
     /// The text and the format of the file as last read or written.
     pub saved: (SharedString, Format),
+    /// Whether the text is unsaved since the last session and `saved` is not what the file held, which could not be
+    /// read at the start.
+    pub saved_unknown: bool,
     /// The text as last seen, so that a change made by the IDE itself is not taken for the user's.
     pub seen: SharedString,
     /// The hash of the file's bytes as last read or written.
@@ -116,10 +122,20 @@ impl Tab {
     /// Whether it holds what no file holds. A program never saved does unless it is empty or as the IDE started it.
     pub fn changed(&self) -> bool {
         if self.named {
-            self.missing || self.seen != self.saved.0 || self.format != self.saved.1
+            self.missing || self.edited()
         } else {
             !self.seen.is_empty() && !(self.started && self.seen == FIRST_PROGRAM)
         }
+    }
+
+    /// Whether the user changed the text or the format of a named file since it was read or written.
+    pub fn edited(&self) -> bool {
+        self.saved_unknown || self.seen != self.saved.0 || self.format != self.saved.1
+    }
+
+    /// Whether it is BASIC, and not plain text.
+    pub fn is_basic(&self) -> bool {
+        is_basic(&self.path)
     }
 
     /// Its name for the title, the toolbar and messages.
@@ -163,7 +179,8 @@ impl Ide {
         names.iter().enumerate().map(title).collect()
     }
 
-    /// A tab that shows `text` as the file `path`, open on the server. It counts as saved with that text.
+    /// A tab that shows `text` as the file `path`, open on the server when it is BASIC. It counts as saved with that
+    /// text.
     pub(super) fn make_tab(
         &mut self,
         path: PathBuf,
@@ -175,24 +192,44 @@ impl Ide {
     ) -> Tab {
         let id = self.next_tab;
         self.next_tab += 1;
+        self.numbered_tab(id, (path, named), text, format, window, cx)
+    }
+
+    /// [`Ide::make_tab`] with a number that is given.
+    fn numbered_tab(
+        &mut self,
+        id: u64,
+        (path, named): (PathBuf, bool),
+        text: &str,
+        format: Format,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Tab {
+        let basic = is_basic(&path);
         if named {
             // Another program may have cut the file.
             self.breakpoints.clip(&path, text.split('\n').count());
         }
         let margin = Rc::new(Margin::default());
-        let document = self.client.clone().map(Document::new);
+        let document = self.client.clone().filter(|_| basic).map(Document::new);
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(window, cx)
-                .language(crate::highlight::LANGUAGE)
+                .language(if basic {
+                    crate::highlight::LANGUAGE
+                } else {
+                    crate::highlight::PLAIN
+                })
                 .line_number(true)
-                .folding(true)
+                .folding(basic)
                 .tab_size(TabSize {
                     tab_size: 4,
                     hard_tabs: false,
                 })
                 .soft_wrap(false)
                 .default_value(text.to_string());
-            state.set_highlighter_factory(crate::folding::highlighter(document.clone()), cx);
+            if basic {
+                state.set_highlighter_factory(crate::folding::highlighter(document.clone()), cx);
+            }
             // It stays until the editor is dropped.
             state.create_line_decorations_collection(margin.clone(), cx);
             state
@@ -224,12 +261,14 @@ impl Ide {
             this.hint_follows(id, cx);
             this.cursor_moved(id, window, cx);
         });
-        // Also without a server, for the values of a stopped program.
-        let hover = CodeHover {
-            document: document.clone(),
-            stopped: self.stopped.clone(),
-        };
-        editor.update(cx, |state, _| state.lsp_mut().hover_provider = Some(Rc::new(hover)));
+        if basic {
+            // Also without a server, for the values of a stopped program.
+            let hover = CodeHover {
+                document: document.clone(),
+                stopped: self.stopped.clone(),
+            };
+            editor.update(cx, |state, _| state.lsp_mut().hover_provider = Some(Rc::new(hover)));
+        }
         if let Some(document) = &document {
             document.open(file_uri(&path), format.encoding, text);
             self.connect(id, &editor, document, cx);
@@ -240,11 +279,12 @@ impl Ide {
             id,
             editor,
             document,
+            declared: assumed(&path),
             path,
             named,
             format,
-            declared: None,
             saved: (seen.clone(), format),
+            saved_unknown: false,
             seen,
             disk: String::new(),
             stamp: None,
@@ -266,6 +306,36 @@ impl Ide {
             scroll: None,
             margin,
             _changes: [changes, edits, moves],
+        }
+    }
+
+    /// Gives a tab whose file has got another kind by Save As a new editor, with the same text, selection and scroll
+    /// position. Its Undo starts anew.
+    pub(super) fn change_kind(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = &self.tabs[ix];
+        let (id, path, text, format) = (tab.id, tab.path.clone(), tab.seen.clone(), tab.format);
+        let (selected, scroll) = {
+            let state = tab.editor.read(cx);
+            (state.selected_range(), state.scroll_y_f64())
+        };
+        if !is_basic(&path) {
+            self.breakpoints.clip(&path, 0);
+            self.breakpoints_changed(&path, window, cx);
+        }
+        let new = self.numbered_tab(id, (path, true), &text, format, window, cx);
+        new.editor
+            .update(cx, |state, cx| state.set_selected_range(selected, cx));
+        let new = Tab {
+            unsaved: self.tabs[ix].unsaved.take(),
+            scroll: Some(scroll),
+            ..new
+        };
+        let old = std::mem::replace(&mut self.tabs[ix], new);
+        if let Some(document) = old.document {
+            document.close();
+        }
+        if ix == self.front {
+            self.bring_to_front(ix, window, cx);
         }
     }
 
@@ -330,6 +400,7 @@ impl Ide {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Tab {
+        let declared = declared.filter(|d| d.declared).or(assumed(&path)).or(declared);
         let (text, format) = decode(&file.bytes, choose_encoding(&file.bytes, declared));
         let tab = self.make_tab(path, true, &text, format, window, cx);
         Tab {
@@ -420,18 +491,13 @@ impl Ide {
             self.arrive(ix, jump, window, cx);
             return Task::ready(());
         }
-        let file = match OnDisk::read(&path) {
+        let file = match read_to_open(&path) {
             Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                self.forget(&path);
-                self.say(Status::Problem(format!("{} was not found", path.display())), cx);
-                return Task::ready(());
-            }
-            Err(error) => {
-                self.say(
-                    Status::Problem(format!("{} could not be read: {error}", path.display())),
-                    cx,
-                );
+            Err(why) => {
+                if matches!(why, Unopened::Missing) {
+                    self.forget(&path);
+                }
+                self.say(Status::Problem(why.says(&path)), cx);
                 return Task::ready(());
             }
         };

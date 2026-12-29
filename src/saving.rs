@@ -12,8 +12,8 @@ use serde_json::json;
 use super::tabs::{FormatStep, Tab};
 use super::{Ide, Panel, RightTab, Status};
 use crate::files::{
-    Declared, Encoding, Format, OnDisk, Stamp, Unfit, choose_encoding, declare, decode, encode, hash, is_include_file,
-    name_of, same_path,
+    Declared, Encoding, Format, OnDisk, Stamp, Unfit, Unopened, assumed, choose_encoding, declare, decode, encode,
+    hash, is_basic, is_include_file, name_of, read_to_open, same_path,
 };
 use crate::history::{self, Version};
 use crate::lsp_client::file_uri;
@@ -50,11 +50,19 @@ pub struct Versions {
     pub difference: Option<Entity<DiffState>>,
 }
 
+/// Why the file of a tab may not be written.
+enum Kept {
+    /// It was changed here and by another program.
+    Conflict,
+    /// Another program changed it, and it would not open now.
+    Unopened(Unopened),
+}
+
 impl Ide {
-    /// Asks the server how the file `path` is declared; `None` when there is no server. The answer is `None` for a
-    /// server that does not know the request or does not answer in time.
+    /// Asks the server how the file `path` is declared; `None` when there is no server, and for plain text. The answer
+    /// is `None` for a server that does not know the request or does not answer in time.
     pub(super) fn ask_declared(&self, path: &Path, cx: &App) -> Option<Task<Option<Declared>>> {
-        let client = self.client.as_ref()?;
+        let client = self.client.as_ref().filter(|_| is_basic(path))?;
         let answer = client.request("qb64rust/declaredEncoding", json!({ "uri": file_uri(path) }));
         let wait = cx.background_executor().timer(DECLARED_WAIT);
         let answered = async move { Declared::from_answer(&answer.recv().await.ok()?.ok()?) };
@@ -263,14 +271,21 @@ impl Ide {
                 Some(answer) => answer.await,
                 None => None,
             };
-            this.update(cx, |this, cx| this.write_as(id, path, declared, cx))
+            this.update_in(cx, |this, window, cx| this.write_as(id, path, declared, window, cx))
                 .unwrap_or(false)
         })
     }
 
     /// Writes a tab to the new file `path`, which becomes the tab's only once it is written; a failed write leaves
     /// the tab where it was.
-    fn write_as(&mut self, id: u64, path: PathBuf, declared: Option<Declared>, cx: &mut Context<Self>) -> bool {
+    fn write_as(
+        &mut self,
+        id: u64,
+        path: PathBuf,
+        declared: Option<Declared>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(ix) = self.index_of(id) else { return false };
         if self.tab_of(&path).is_some_and(|other| other != ix) {
             let name = name_of(&path);
@@ -281,12 +296,19 @@ impl Ide {
             return false;
         }
         let tab = &self.tabs[ix];
+        let declared = declared.or(assumed(&path));
         let chosen = declared.filter(|d| d.declared && tab.fresh);
-        let format = Format {
-            encoding: chosen.map_or(tab.format.encoding, |d| d.encoding),
-            ..tab.format
-        };
+        let new_kind = tab.is_basic() != is_basic(&path);
         let text = tab.seen.clone();
+        let encoding = match chosen {
+            Some(declared) => declared.encoding,
+            // Text whose bytes do not show its encoding takes the one it would open in.
+            None if new_kind && !tab.fresh && !tab.format.mark && text.is_ascii() => {
+                choose_encoding(text.as_bytes(), declared)
+            }
+            None => tab.format.encoding,
+        };
+        let format = Format { encoding, ..tab.format };
         let Some(bytes) = self.encoded(&path, &text, format, cx) else {
             return false;
         };
@@ -320,7 +342,10 @@ impl Ide {
         tab.fresh &= chosen.is_none();
         tab.format = format;
         tab.program = None;
-        if let Some(document) = &tab.document {
+        if new_kind {
+            self.change_kind(ix, window, cx);
+            self.tabs[ix].declared = declared;
+        } else if let Some(document) = &tab.document {
             document.open(file_uri(&path), format.encoding, &text);
         }
         self.remember_recent(&path);
@@ -356,23 +381,26 @@ impl Ide {
         if !self.tabs[ix].named {
             return self.write_unnamed(ix, cx);
         }
-        if !self.look_at_disk(ix, window, cx) {
-            if self.tabs[ix].conflict.is_some() {
+        match self.look_at_disk(ix, window, cx) {
+            Ok(()) => {}
+            Err(Kept::Conflict) => {
                 // The choices are shown above the code of the tab in front.
                 if ix != self.front {
                     self.bring_to_front(ix, window, cx);
                 }
                 self.say_conflict(ix, cx);
-            } else {
-                let name = self.tabs[ix].name();
+                return false;
+            }
+            Err(Kept::Unopened(why)) => {
+                let (name, why) = (self.tabs[ix].name(), why.says(&self.tabs[ix].path));
                 self.say(
                     Status::Problem(format!(
-                        "{name} was not saved: another program changed it, and it cannot be read now"
+                        "{name} was not saved: another program changed it, and now {why}"
                     )),
                     cx,
                 );
+                return false;
             }
-            return false;
         }
         let tab = &self.tabs[ix];
         let (path, text, format, before) = (tab.path.clone(), tab.seen.clone(), tab.format, tab.saved.1);
@@ -425,6 +453,7 @@ impl Ide {
     fn written(&mut self, ix: usize, bytes: &[u8], unkept: Option<String>, cx: &mut Context<Self>) {
         let tab = &mut self.tabs[ix];
         tab.saved = (tab.seen.clone(), tab.format);
+        tab.saved_unknown = false;
         tab.disk = hash(bytes);
         tab.stamp = Stamp::of(&tab.path);
         tab.missing = false;
@@ -446,6 +475,7 @@ impl Ide {
             self.status = Status::Problem(format!("{name} was saved, but no version of it was kept: {why}"));
         }
         self.show_versions(cx);
+        self.files_may_have_changed(cx);
         self.keep_soon(cx);
         cx.notify();
     }
@@ -458,47 +488,58 @@ impl Ide {
             .map(|error| error.to_string())
     }
 
-    /// Looks whether another program changed the file of a tab, and says whether the file may be written: a file
+    /// Looks whether another program changed the file of a tab. The error is why the file may not be written: one
     /// changed on both sides may not until the user has chosen (design D6).
-    pub(super) fn look_at_disk(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn look_at_disk(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> Result<(), Kept> {
         let tab = &mut self.tabs[ix];
         if !tab.named {
-            return true;
+            return Ok(());
         }
         let stamp = Stamp::of(&tab.path);
         if tab.conflict.is_some() {
-            return false;
+            return Err(Kept::Conflict);
         }
         if stamp == tab.stamp {
-            return true;
+            return Ok(());
         }
-        let read = stamp.map(|_| std::fs::read(&tab.path));
-        let Some(read) = read else {
+        if stamp.is_none() {
             tab.stamp = None;
             if !std::mem::replace(&mut tab.missing, true) {
                 let note = format!("{} is no longer on disk; Save writes it again", tab.name());
                 self.say(Status::Note(note), cx);
             }
-            return true;
+            return Ok(());
+        }
+        // A file that would not open now is looked at again next time, and not written over until then.
+        let bytes = match read_to_open(&tab.path) {
+            Ok(file) => file.bytes,
+            Err(why) => {
+                // What is there now is not this text, so only the tab holds it.
+                tab.missing |= matches!(why, Unopened::NotText | Unopened::TooLarge(_));
+                return Err(Kept::Unopened(why));
+            }
         };
-        // A file that cannot be read now is looked at again next time, and not written over until then.
-        let Ok(bytes) = read else { return false };
         tab.stamp = stamp;
         tab.missing = false;
         if hash(&bytes) == tab.disk {
+            if std::mem::take(&mut tab.saved_unknown) {
+                let (saved, format) = decode(&bytes, tab.saved.1.encoding);
+                tab.saved = (saved.into(), format);
+            }
             cx.notify();
-            return true;
+            return Ok(());
         }
         if encode(&tab.seen, tab.format).as_ref() == Ok(&bytes) {
             tab.saved = (tab.seen.clone(), tab.format);
+            tab.saved_unknown = false;
             tab.disk = hash(&bytes);
             cx.notify();
-            return true;
+            return Ok(());
         }
         if tab.changed() {
             tab.conflict = Some(bytes);
             self.say_conflict(ix, cx);
-            return false;
+            return Err(Kept::Conflict);
         }
         let name = tab.name();
         self.reload(ix, &bytes, window, cx);
@@ -506,7 +547,7 @@ impl Ide {
             Status::Note(format!("{name} was changed by another program and is loaded again")),
             cx,
         );
-        true
+        Ok(())
     }
 
     /// Says that a file was changed on both sides.
@@ -523,12 +564,25 @@ impl Ide {
     /// The window became active: looks at every open file, since another program may have written them.
     pub(crate) fn look_at_disks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for ix in 0..self.tabs.len() {
-            if self.tabs[ix].conflict.is_none() {
-                self.look_at_disk(ix, window, cx);
+            if self.tabs[ix].conflict.is_some() {
+                continue;
+            }
+            // One that cannot be read may be so for a moment only, while the other program writes it.
+            if let Err(Kept::Unopened(why @ (Unopened::NotText | Unopened::TooLarge(_)))) =
+                self.look_at_disk(ix, window, cx)
+            {
+                let (name, why) = (self.tabs[ix].name(), why.says(&self.tabs[ix].path));
+                self.say(
+                    Status::Problem(format!(
+                        "Another program changed {name}, which keeps its text here: {why}"
+                    )),
+                    cx,
+                );
             }
         }
         self.recent_files = self.recent.list();
         self.closed_texts.clear();
+        self.files_may_have_changed(cx);
         self.show_versions(cx);
     }
 
@@ -538,6 +592,7 @@ impl Ide {
         self.change(ix, &text, format, 0, window, cx);
         let tab = &mut self.tabs[ix];
         tab.saved = (tab.seen.clone(), format);
+        tab.saved_unknown = false;
         tab.disk = hash(bytes);
         self.keep_soon(cx);
     }
@@ -600,6 +655,7 @@ impl Ide {
         let (text, format) = decode(&bytes, encoding);
         let tab = &mut self.tabs[ix];
         tab.saved = (text.into(), format);
+        tab.saved_unknown = false;
         tab.disk = hash(&bytes);
         self.chosen(unkept, window, cx);
     }
@@ -726,7 +782,7 @@ impl Ide {
         .detach();
     }
 
-    /// Converts a tab to `encoding`. The file says so in its first line unless `declared` already does. A character
+    /// Converts a tab to `encoding`. A BASIC file says so in its first line unless `declared` already does. A character
     /// that would be lost changes nothing.
     fn convert_tab(
         &mut self,
@@ -755,7 +811,7 @@ impl Ide {
             return;
         }
         let is_declared = declared.is_some_and(|d| d.declared && d.encoding == encoding);
-        let new = if is_declared {
+        let new = if is_declared || !tab.is_basic() {
             text.to_string()
         } else {
             declare(&text, encoding)
@@ -946,6 +1002,7 @@ impl Ide {
             closed: self.closed.clone(),
             window: self.window_place,
             panels: self.panel_sizes,
+            folder: self.files.folder.opened().map(Path::to_path_buf),
             ..State::default()
         };
         let mut texts = Vec::new();
@@ -1014,19 +1071,20 @@ impl Ide {
         });
     }
 
-    /// Opens a file of the last session, with its unsaved text when it has one. `None` when the file is gone and
-    /// nothing of it was unsaved.
+    /// Opens a file of the last session, with its unsaved text when it has one. The error is why it does not open, which
+    /// can only be when nothing of it was unsaved.
     pub(super) fn restore_tab(
         &mut self,
         state: TabState,
         text: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Tab> {
+    ) -> Result<Tab, String> {
         let mut tab = if state.named {
             self.restore_file(&state, text, window, cx)?
         } else {
-            let mut tab = self.new_tab(&text?, state.started, window, cx);
+            let text = text.ok_or_else(|| format!("{} was not found", state.path.display()))?;
+            let mut tab = self.new_tab(&text, state.started, window, cx);
             tab.format = state.format;
             if let Some(document) = &tab.document {
                 document.set_encoding(state.format.encoding);
@@ -1043,7 +1101,7 @@ impl Ide {
             let offset = editor.text().position_to_offset(&position);
             editor.set_selected_range(offset..offset, cx);
         });
-        Some(tab)
+        Ok(tab)
     }
 
     /// Opens a named file of the last session in the encoding it had. Its unsaved text is shown over the file; when
@@ -1054,24 +1112,32 @@ impl Ide {
         text: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Tab> {
-        let file = OnDisk::read(&state.path).ok();
+    ) -> Result<Tab, String> {
         let Some(text) = text else {
-            let file = file?;
+            let file = read_to_open(&state.path).map_err(|why| why.says(&state.path))?;
+            // Plain text with ASCII only is UTF-8, whatever it was.
+            let shown = is_basic(&state.path) || !file.bytes.is_ascii();
             let had = Declared {
                 encoding: state.format.encoding,
-                declared: hash(&file.bytes) == state.disk,
+                declared: shown && hash(&file.bytes) == state.disk,
                 strings: None,
             };
             let mut tab = self.file_tab(state.path.clone(), &file, Some(had), window, cx);
             // That was the encoding it had, not one that the server says is declared.
-            tab.declared = None;
-            return Some(tab);
+            tab.declared = assumed(&state.path);
+            return Ok(tab);
         };
+        // One that would not open now has no stamp here, so it is looked at again and not written over.
+        let file = read_to_open(&state.path).ok();
         let mut tab = self.make_tab(state.path.clone(), true, &text, state.format, window, cx);
         tab.disk.clone_from(&state.disk);
         match file {
-            None => tab.missing = true,
+            None => {
+                tab.missing = true;
+                tab.saved.1 = state.saved_format;
+                let was_saved = encode(&text, state.format).is_ok_and(|bytes| hash(&bytes) == state.disk);
+                tab.saved_unknown = !was_saved;
+            }
             Some(OnDisk { bytes, stamp }) => {
                 tab.stamp = stamp;
                 if hash(&bytes) == state.disk {
@@ -1086,6 +1152,6 @@ impl Ide {
                 }
             }
         }
-        Some(tab)
+        Ok(tab)
     }
 }

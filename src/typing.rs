@@ -65,6 +65,9 @@ impl Ide {
 
     /// Ctrl+/: comments out the selected lines, or takes their comment marks away.
     pub(super) fn toggle_comment(&mut self, _: &ToggleComment, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.basic_in_front(cx) {
+            return;
+        }
         let id = self.tab().id;
         self.text_changed(id, window, cx);
         let selections = self.tab().editor.read(cx).selections();

@@ -54,6 +54,9 @@ actions!(
         ConvertToCp437,
         ConvertToUtf8,
         ShowSubs,
+        ShowFiles,
+        OpenFolder,
+        CloseFolder,
         Rename,
         CloseRename,
         FindUses,
@@ -120,6 +123,9 @@ pub const VALUES_CONTEXT: &str = "IdeValues";
 /// The key context of the box that a value is typed in, where Esc closes it.
 pub const VALUE_BOX_CONTEXT: &str = "IdeValueBox";
 
+/// The key context of the tree of files, where Enter opens the chosen one.
+pub const FILES_CONTEXT: &str = "IdeFiles";
+
 /// What a program that runs with the debugger does, as far as the menus depend on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Debugging {
@@ -148,6 +154,8 @@ pub struct MenuState {
     pub own_console: bool,
     /// The recent files, the newest first.
     pub recent: Vec<PathBuf>,
+    /// Whether the user opened a folder, which can be closed.
+    pub folder_opened: bool,
     /// Whether a closed tab can be reopened.
     pub can_reopen: bool,
     /// Whether the file in front can be read again from the disk: it is named and has no unsaved changes.
@@ -215,6 +223,8 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-right", GoForward, None),
         // The keys of the code tools are VS Code's (design D1 of `code-tools`).
         KeyBinding::new(if mac { "cmd-shift-o" } else { "ctrl-shift-o" }, ShowSubs, None),
+        KeyBinding::new(if mac { "cmd-shift-e" } else { "ctrl-shift-e" }, ShowFiles, None),
+        KeyBinding::new("enter", OpenRow, Some(FILES_CONTEXT)),
         KeyBinding::new("f2", Rename, None),
         KeyBinding::new("escape", CloseRename, Some(RENAME_CONTEXT)),
         KeyBinding::new("shift-f12", FindUses, None),
@@ -278,6 +288,8 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
                 MenuItem::action("Scratch Program", ScratchProgram),
                 MenuItem::action("Open…", OpenProgram),
                 recent,
+                MenuItem::action("Open Folder…", OpenFolder),
+                MenuItem::action("Close Folder", CloseFolder).disabled(!state.folder_opened),
                 MenuItem::separator(),
                 MenuItem::action("Save", SaveProgram),
                 MenuItem::action("Save As…", SaveProgramAs),
@@ -330,6 +342,7 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
         menu(
             "View",
             vec![
+                MenuItem::action("Files", ShowFiles),
                 MenuItem::action("SUBs", ShowSubs),
                 MenuItem::action("Breakpoints", ShowBreakpoints),
                 MenuItem::action("Call Stack", ShowCallStack).disabled(!state.has_stopped),

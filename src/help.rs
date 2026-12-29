@@ -146,6 +146,11 @@ impl Ide {
     /// F1: the reference page of the word under the cursor, beside the code.
     pub(super) fn show_help(&mut self, _: &ShowHelp, window: &mut Window, cx: &mut Context<Self>) {
         self.open_right(RightTab::Help, cx);
+        if !self.tab().is_basic() {
+            // No word of plain text has a page.
+            self.go_to_page(CONTENTS, None, window, cx);
+            return;
+        }
         let Some(document) = self.tab().document.clone() else {
             // The server names the page of a word; without it, say why there is no page rather than nothing.
             let why = match &self.setup.compiler {

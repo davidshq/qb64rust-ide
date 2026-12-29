@@ -597,6 +597,9 @@ impl Ide {
 
     /// Sets a breakpoint on a line of the file in front, or removes the one that is there.
     pub(super) fn toggle_breakpoint_on(&mut self, line: u32, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.basic_in_front(cx) {
+            return;
+        }
         // The lines are those of the text as it is now.
         self.text_changed(self.tab().id, window, cx);
         let tab = &self.tabs[self.front];
@@ -889,6 +892,9 @@ impl Ide {
 
     /// Ctrl+F10: runs the program until it is at the cursor's line. It starts first when it does not run.
     pub(super) fn run_to_cursor(&mut self, _: &RunToCursor, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.basic_in_front(cx) {
+            return;
+        }
         self.text_changed(self.tab().id, window, cx);
         let (path, line) = (self.tab().path.clone(), self.here(cx).line);
         let Some(session) = self.session() else {
@@ -948,6 +954,7 @@ impl Ide {
             self.closed_texts.clear();
             self.ask_subs_now(cx);
         }
+        self.files_opened();
         cx.notify();
     }
 

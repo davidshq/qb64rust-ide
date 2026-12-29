@@ -38,6 +38,10 @@ pub trait Dialogs {
     fn save_path(&self, folder: &Path, name: &str, cx: &mut App) -> PathAnswer;
     /// Asks which program to open.
     fn open_path(&self, cx: &mut App) -> PathAnswer;
+    /// Asks which folder to open.
+    fn open_folder(&self, cx: &mut App) -> PathAnswer;
+    /// Shows a file or a folder in the system's own window for files, selected.
+    fn show_in_explorer(&self, path: &Path, cx: &mut App);
     /// Asks what to do with the unsaved changes of the file called `name`, whose tab closes.
     fn close_tab(&self, name: &str, window: &mut Window, cx: &mut App) -> CloseQuestion;
 }
@@ -60,19 +64,17 @@ impl Dialogs for SystemDialogs {
 
     /// The system's dialog to open a file.
     fn open_path(&self, cx: &mut App) -> PathAnswer {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Open a program".into()),
-        });
-        Box::pin(async move {
-            match chosen.await {
-                Ok(Ok(paths)) => Ok(paths.and_then(|paths| paths.into_iter().next())),
-                Ok(Err(error)) => Err(error.to_string()),
-                Err(canceled) => Err(canceled.to_string()),
-            }
-        })
+        ask_path(false, "Open a program", cx)
+    }
+
+    /// The system's dialog to choose a folder.
+    fn open_folder(&self, cx: &mut App) -> PathAnswer {
+        ask_path(true, "Open a folder", cx)
+    }
+
+    /// The Explorer on Windows, the Finder on macOS.
+    fn show_in_explorer(&self, path: &Path, cx: &mut App) {
+        cx.reveal_path(path);
     }
 
     /// The system's message box with three buttons. Esc and its close button are Cancel.
@@ -93,6 +95,23 @@ impl Dialogs for SystemDialogs {
             }
         })
     }
+}
+
+/// The system's dialog for one file or, with `folder`, for one folder.
+fn ask_path(folder: bool, prompt: &'static str, cx: &mut App) -> PathAnswer {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: !folder,
+        directories: folder,
+        multiple: false,
+        prompt: Some(prompt.into()),
+    });
+    Box::pin(async move {
+        match chosen.await {
+            Ok(Ok(paths)) => Ok(paths.and_then(|paths| paths.into_iter().next())),
+            Ok(Err(error)) => Err(error.to_string()),
+            Err(canceled) => Err(canceled.to_string()),
+        }
+    })
 }
 
 /// What the window starts from.

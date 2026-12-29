@@ -20,7 +20,10 @@ mod debugging_tests;
 mod edits;
 mod files;
 #[cfg(test)]
+mod files_panel_tests;
+#[cfg(test)]
 mod files_tests;
+mod folder;
 mod folding;
 mod health;
 #[cfg(test)]
@@ -40,6 +43,8 @@ mod opening;
 mod opening_tests;
 mod place;
 mod places;
+#[cfg(test)]
+mod plain_text_tests;
 mod program;
 mod providers;
 mod run_options;

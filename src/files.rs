@@ -15,7 +15,16 @@ const CP437_HIGH: &str = "\
 /// The three bytes a UTF-8 file may start with.
 const MARK: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
-/// The two encodings of a BASIC file.
+/// How much of a file is looked at for a zero byte, which no text holds.
+const LOOKED_AT: usize = 8000;
+
+/// The largest file that opens, in megabytes. Reading one holds the window up.
+const LARGEST: u64 = 50;
+
+/// A megabyte.
+const MEGABYTE: u64 = 1024 * 1024;
+
+/// The two encodings of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Encoding {
@@ -98,6 +107,16 @@ impl Declared {
             strings: answer.get("strings").and_then(|id| Encoding::from_id(id.as_str()?)),
         })
     }
+}
+
+/// What stands in for the server's answer about the file `path`. Plain text is UTF-8 whatever the settings of a program
+/// say; about BASIC only the server knows.
+pub fn assumed(path: &Path) -> Option<Declared> {
+    (!is_basic(path)).then_some(Declared {
+        encoding: Encoding::Utf8,
+        declared: true,
+        strings: None,
+    })
 }
 
 /// The encoding to read `bytes` in: the declared one, else UTF-8 for bytes above 127 that are valid UTF-8, else code
@@ -250,6 +269,55 @@ impl OnDisk {
     }
 }
 
+/// Why a file does not open.
+#[derive(Debug)]
+pub enum Unopened {
+    /// There is none.
+    Missing,
+    /// It could not be read.
+    Unread(std::io::Error),
+    /// It is not text.
+    NotText,
+    /// It is too large; its size in megabytes.
+    TooLarge(u64),
+}
+
+impl Unopened {
+    /// The sentence about the file `path` for the status line.
+    pub fn says(&self, path: &Path) -> String {
+        let (name, whole) = (name_of(path), path.display());
+        match self {
+            Unopened::Missing => format!("{whole} was not found"),
+            Unopened::Unread(error) => format!("{whole} could not be read: {error}"),
+            Unopened::NotText => format!("{name} is not a text file"),
+            Unopened::TooLarge(size) => format!("{name} has {size} MB; the IDE opens files up to {LARGEST} MB"),
+        }
+    }
+}
+
+impl From<std::io::Error> for Unopened {
+    fn from(error: std::io::Error) -> Self {
+        match error.kind() {
+            std::io::ErrorKind::NotFound => Unopened::Missing,
+            _ => Unopened::Unread(error),
+        }
+    }
+}
+
+/// Reads the file at `path` to open it. One that is too large is not read, and one that is not text is refused.
+pub fn read_to_open(path: &Path) -> Result<OnDisk, Unopened> {
+    let size = std::fs::metadata(path)?.len();
+    if size > LARGEST * MEGABYTE {
+        return Err(Unopened::TooLarge(size.div_ceil(MEGABYTE)));
+    }
+    let file = OnDisk::read(path)?;
+    if is_text(&file.bytes) {
+        Ok(file)
+    } else {
+        Err(Unopened::NotText)
+    }
+}
+
 /// The SHA-256 of `bytes`, as hexadecimal digits.
 pub fn hash(bytes: &[u8]) -> String {
     use sha2::Digest as _;
@@ -285,6 +353,19 @@ pub fn name_of(path: &Path) -> String {
         || path.to_string_lossy().into_owned(),
         |n| n.to_string_lossy().into_owned(),
     )
+}
+
+/// Whether a file is BASIC, by its ending. Any other file is plain text.
+pub fn is_basic(path: &Path) -> bool {
+    let endings = ["bas", "bi", "bm", "inc"];
+    path.extension()
+        .is_some_and(|end| endings.iter().any(|basic| end.eq_ignore_ascii_case(basic)))
+}
+
+/// Whether bytes are text: a zero byte near their start says that they are not. A program in QuickBASIC 4.5's binary
+/// form has one as its second byte.
+pub fn is_text(bytes: &[u8]) -> bool {
+    !bytes[..bytes.len().min(LOOKED_AT)].contains(&0)
 }
 
 /// Whether a file is one that programs include, by its ending.
@@ -441,6 +522,57 @@ mod tests {
             declare("PRINT 1 ' see '$ENCODING:UTF8", Encoding::Cp437),
             "'$ENCODING:CP437\nPRINT 1 ' see '$ENCODING:UTF8"
         );
+    }
+
+    #[test]
+    fn a_files_kind_is_in_its_name() {
+        for name in [
+            "a.bas",
+            "A.BAS",
+            "b.bi",
+            "b.BI",
+            "c.bm",
+            "c.Bm",
+            "d.inc",
+            "d.INC",
+            "x.y/a.b.bas",
+        ] {
+            assert!(is_basic(Path::new(name)), "{name}");
+        }
+        for name in [
+            "a.txt",
+            "qb64rust.toml",
+            "README.md",
+            "README",
+            "bas",
+            "a.bas.bak",
+            "a.bas/notes",
+            "a.",
+        ] {
+            assert!(!is_basic(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_zero_byte_near_the_start_is_no_text() {
+        assert!(is_text(b""));
+        assert!(is_text("PRINT \"╔═╗\"".as_bytes()));
+        assert!(!is_text(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"));
+        // How `QCARDS.BAS` of QuickBASIC 4.5 starts, which was saved in its binary form.
+        assert!(!is_text(&[0xFC, 0x00, 0x01, 0x00, 0x0C, 0x00, 0x81, 0x01]));
+        let zero_at = |at: usize| [vec![b'a'; at], vec![0]].concat();
+        assert!(!is_text(&zero_at(LOOKED_AT - 1)));
+        assert!(is_text(&zero_at(LOOKED_AT)));
+    }
+
+    /// Plain text with ASCII only is UTF-8 too, and bytes that are not valid UTF-8 are code page 437 all the same.
+    #[test]
+    fn plain_text_is_utf_8() {
+        let plain = assumed(Path::new("notes.txt"));
+        assert_eq!(choose_encoding(b"title", plain), Encoding::Utf8);
+        assert_eq!(choose_encoding("é".as_bytes(), plain), Encoding::Utf8);
+        assert_eq!(choose_encoding(&[0x82], plain), Encoding::Cp437);
+        assert_eq!(assumed(Path::new("a.bas")), None);
     }
 
     #[test]

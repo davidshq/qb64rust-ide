@@ -1093,12 +1093,12 @@ fn a_tab_chosen_at_a_stop_stays(cx: &mut TestAppContext) {
     game.stop(cx, 4);
     game.fixture.choose(cx, "File", "History of This File");
     assert_eq!(game.tabs(cx, "right-tabs"), "Help, History, Variables, Watch");
-    assert_eq!(game.tabs(cx, "left-tabs"), "SUBs, Breakpoints, Call Stack");
+    assert_eq!(game.tabs(cx, "left-tabs"), "Files, SUBs, Breakpoints, Call Stack");
     game.end(cx, 0);
     assert_eq!(game.panels(cx), "closed, History");
     assert_eq!(game.tabs(cx, "right-tabs"), "Help, History");
     game.fixture.choose(cx, "View", "Breakpoints");
-    assert_eq!(game.tabs(cx, "left-tabs"), "SUBs, Breakpoints");
+    assert_eq!(game.tabs(cx, "left-tabs"), "Files, SUBs, Breakpoints");
 }
 
 #[gpui_kit::test]

@@ -35,6 +35,7 @@ pub struct QueuedDialogs {
     save_folders: RefCell<Vec<PathBuf>>,
     close_answers: RefCell<VecDeque<CloseAnswer>>,
     closed_names: RefCell<Vec<String>>,
+    explored: RefCell<Vec<PathBuf>>,
 }
 
 impl QueuedDialogs {
@@ -56,6 +57,11 @@ impl QueuedDialogs {
     /// The folders the save dialogs started in, in order.
     pub fn save_folders(&self) -> Vec<PathBuf> {
         self.save_folders.borrow().clone()
+    }
+
+    /// What was to be shown in the Explorer, in order.
+    pub fn explored(&self) -> Vec<PathBuf> {
+        self.explored.borrow().clone()
     }
 
     /// How many dialogs were opened.
@@ -81,6 +87,16 @@ impl Dialogs for QueuedDialogs {
     /// Answers the next queued path.
     fn open_path(&self, _cx: &mut App) -> PathAnswer {
         self.next()
+    }
+
+    /// Answers the next queued path.
+    fn open_folder(&self, _cx: &mut App) -> PathAnswer {
+        self.next()
+    }
+
+    /// Notes the path.
+    fn show_in_explorer(&self, path: &Path, _cx: &mut App) {
+        self.explored.borrow_mut().push(path.to_path_buf());
     }
 
     /// Answers the next queued answer, or Cancel when none is queued.
@@ -493,6 +509,8 @@ fn the_menu_bar_holds_file_run_and_help(cx: &mut TestAppContext) {
             "Scratch Program",
             "Open…",
             "Open Recent",
+            "Open Folder…",
+            "Close Folder",
             "Save",
             "Save As…",
             "Save All",

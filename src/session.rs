@@ -103,6 +103,8 @@ pub struct State {
     pub window: Option<WindowPlace>,
     /// The sizes of the left, right and bottom panel, for those the user has opened.
     pub panels: [Option<f32>; 3],
+    /// The folder the user opened.
+    pub folder: Option<PathBuf>,
 }
 
 impl State {
@@ -142,6 +144,7 @@ impl State {
             closed: list(&value, "closed", &mut lost),
             window: part(&value, "window", &mut lost),
             panels: part(&value, "panels", &mut lost),
+            folder: part(&value, "folder", &mut lost),
         };
         Ok((state, lost))
     }
@@ -160,6 +163,8 @@ pub struct Restored {
     pub window: Option<WindowPlace>,
     /// The panels' sizes.
     pub panels: [Option<f32>; 3],
+    /// The folder the user had opened.
+    pub folder: Option<PathBuf>,
     /// What could not be read, as sentences for the status line.
     pub problems: Vec<String>,
 }
@@ -279,6 +284,7 @@ impl Session {
                     restored.closed = state.closed;
                     restored.window = state.window;
                     restored.panels = state.panels;
+                    restored.folder = state.folder;
                     restored.tabs = state
                         .tabs
                         .into_iter()
@@ -546,6 +552,15 @@ mod tests {
         assert_eq!((back.panels, back.window), (kept.panels, kept.window));
         assert_eq!(back.closed, kept.closed);
         assert!(back.problems.is_empty());
+    }
+
+    /// A session of an IDE that knew no folder reads as one with none opened.
+    #[test]
+    fn a_session_without_a_folder_is_read() {
+        let (read, lost) = State::read(r#"{ "version": 1, "tabs": [], "front": 0 }"#).unwrap();
+        assert_eq!((read.folder, lost), (None, 0));
+        let (read, lost) = State::read(r#"{ "tabs": [], "folder": "games" }"#).unwrap();
+        assert_eq!((read.folder, lost), (Some("games".into()), 0));
     }
 
     /// A text saved or thrown away is removed; one that stays keeps its name.
