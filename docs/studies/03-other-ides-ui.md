@@ -1,6 +1,7 @@
 # 03. What to take from VS Code and other popular IDEs
 
-**Status:** answered in §5; what it chose is not built yet. Written by Claude on 2026-12-29, at the user's request: "we should
+**Status:** answered in §5. The file browser and the window are built; "The user's choices" in §5 says what is not. §1 to §4
+compare the IDE as it was before that. Written by Claude on 2026-12-29, at the user's request: "we should
 also look for feature parity with vsc. we want ours to be more intuitive, but we should also take from vsc where
 it makes sense, or from another popular ide … if there is anything obvious we could improve".
 
@@ -91,18 +92,21 @@ our IDE that way.
 
 **The user's choices** (2026-12-29, of the ten comparisons):
 
-| | Chosen |
-|---|---|
-| The window, the marks in the tree, renaming a file | VS Code's. Renaming also offers to change the lines that name the file |
-| Clicking through files | One tab that the next click reuses, until an edit or a double-click |
-| Finding a file | The box above the tree, also on Ctrl+P |
-| Commit, and the history of a file | VS Code's: Staged Changes and Changes, and Timeline |
-| Breakpoints | "Stop only when", as a sentence under the line |
-| The toolbar | It stays, and can be hidden |
-| Tests | Both: VS Code's tree at the left, and the failures in our list at the bottom |
-| Stopped at a breakpoint | As today: Call Stack at the left, Variables and Watch at the right |
-| Long SUBs | VS Code's Sticky Scroll |
-| The program that Run starts | A ▷ in the column of M and U, with no words |
+| | Chosen | Built |
+|---|---|---|
+| The window, the marks in the tree, renaming a file | VS Code's. Renaming also offers to change the lines that name the file | Yes |
+| Clicking through files | One tab that the next click reuses, until an edit or a double-click | Yes |
+| Finding a file | The box above the tree, also on Ctrl+P | Yes |
+| Commit, and the history of a file | VS Code's: Staged Changes and Changes, and Timeline | No |
+| Breakpoints | "Stop only when", as a sentence under the line | No |
+| The toolbar | It stays, and can be hidden | Yes |
+| Tests | Both: VS Code's tree at the left, and the failures in our list at the bottom | No |
+| Stopped at a breakpoint | Call Stack at the left, Variables and Watch at the right | Yes |
+| Long SUBs | VS Code's Sticky Scroll | No |
+| The program that Run starts | A ▷ in the column of M and U, with no words | Yes |
+
+Of §2's rows marked Yes, three are not built: files from the Explorer of Windows, undo of a move or a delete, and
+selecting several files.
 
 Points 2 and 3 of §4 are therefore not taken.
 
@@ -110,8 +114,8 @@ What Sticky Scroll shows by default is what the outline lists, up to 5 lines. Ou
 not IF or FOR, so one line stays at the top.
 
 **VS Code changes the lines that name a renamed file only where the language's extension does it.** For TypeScript it
-asks each time, by default. `qb64rust lsp` does not answer `workspace/willRenameFiles`, so for BASIC nothing happens. When
-it does, both our IDE and VS Code can offer it.
+asks each time, by default. For BASIC, `qb64rust lsp` answers `workspace/willRenameFiles`, so both our IDE and VS Code offer
+it.
 
 ## 6. Sources
 

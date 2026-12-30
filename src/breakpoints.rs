@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use similar::{Algorithm, DiffOp, capture_diff_slices_deadline};
 
-use crate::files::{same_path, write_whole};
+use crate::files::{moved, same_path, write_whole};
 
 /// The most files whose breakpoints are kept; the longest unchanged go first.
 const FILES: usize = 200;
@@ -252,6 +252,27 @@ impl Breakpoints {
         file.named = true;
     }
 
+    /// The file or the folder `old` was renamed to `new`. Gives the files with breakpoints that have another path now,
+    /// each with its old one.
+    pub fn renamed(&mut self, old: &Path, new: &Path) -> Vec<(PathBuf, PathBuf)> {
+        let to = |file: &Marked| Some((file.path.clone(), moved(&file.path, old, new)?));
+        let moves: Vec<(PathBuf, PathBuf)> = self.files.iter().filter_map(to).collect();
+        for (from, to) in &moves {
+            if same_path(from, to) {
+                // Only the letter case differs.
+                let file = self.entry(from, true);
+                file.path.clone_from(to);
+                file.changed = true;
+                continue;
+            }
+            self.saved_as(from, to, true);
+            let file = self.entry(from, true);
+            file.changed |= !file.marks.is_empty();
+            file.marks.clear();
+        }
+        moves
+    }
+
     /// Forgets a program that was never saved.
     pub fn forget(&mut self, path: &Path) {
         self.files.retain(|file| file.named || !same_path(&file.path, path));
@@ -312,6 +333,21 @@ impl Marked {
 mod tests {
     use super::*;
     use crate::window_tests::Scratch;
+
+    #[test]
+    fn breakpoints_follow_a_renamed_folder() {
+        let scratch = Scratch::new();
+        let mut breakpoints = Breakpoints::new(&scratch.0);
+        breakpoints.toggle(Path::new("rules/a.bm"), true, 4);
+        breakpoints.toggle(Path::new("a.bas"), true, 1);
+        breakpoints.keep().unwrap();
+        breakpoints.renamed(Path::new("rules"), Path::new("law"));
+        breakpoints.keep().unwrap();
+        let again = Breakpoints::new(&scratch.0);
+        assert!(again.of(Path::new("rules/a.bm")).is_empty());
+        assert_eq!(again.of(Path::new("law/a.bm"))[0].line, 4);
+        assert_eq!(lines(&again), [1]);
+    }
 
     /// The line and whether it is gone, for each line of `old`.
     fn moves(old: &str, new: &str) -> Vec<(u32, bool)> {

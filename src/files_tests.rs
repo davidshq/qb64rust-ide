@@ -35,11 +35,6 @@ fn click_tab(fixture: &Fixture, cx: &mut TestAppContext, ix: usize) {
     cx.run_until_parked();
 }
 
-/// Whether the row of tabs is drawn.
-fn has_tabs(fixture: &Fixture, cx: &mut TestAppContext) -> bool {
-    fixture.with(cx, |window, _| window.try_find("tab-row").is_some())
-}
-
 /// What the tabs say to a screen reader, in order: the title, and whether the file has unsaved changes.
 fn tab_labels(fixture: &Fixture, cx: &mut TestAppContext) -> Vec<String> {
     fixture.with(cx, |window, _| {
@@ -132,7 +127,7 @@ fn send_errors(cx: &mut TestAppContext, server: &StandIn, file: &Path, lines: &[
 // Tabs.
 
 #[gpui_kit::test]
-fn a_second_file_shows_the_tabs(cx: &mut TestAppContext) {
+fn each_file_has_a_tab(cx: &mut TestAppContext) {
     let fixture = Fixture::open(cx);
     fixture.open_file(cx, "game.bas", "PRINT 1\n");
     assert_eq!(
@@ -140,10 +135,10 @@ fn a_second_file_shows_the_tabs(cx: &mut TestAppContext) {
         "[game.bas]",
         "the first file takes the place of the first program"
     );
-    assert!(!has_tabs(&fixture, cx), "one file has no row of tabs");
+    assert_eq!(tab_labels(&fixture, cx), ["game.bas"], "one file has a tab too");
     fixture.open_file(cx, "menu.bas", "PRINT 2\n");
     assert_eq!(fixture.files(cx), "game.bas [menu.bas]");
-    assert!(has_tabs(&fixture, cx));
+    assert_eq!(tab_labels(&fixture, cx), ["game.bas", "menu.bas"]);
 }
 
 #[gpui_kit::test]

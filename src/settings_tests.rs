@@ -83,13 +83,13 @@ fn the_form_sets_tidying_and_the_history(cx: &mut TestAppContext) {
     fixture.choose(cx, "File", "Settings…");
     click(&fixture, cx, "set-tidy");
     assert_eq!(file(&fixture)["typing"]["tidy_lines"], true);
-    type_number(&fixture, cx, "set-versions", "20");
-    assert_eq!(file(&fixture)["history"], json!({ "versions": 20 }));
     // The rest of the form is further down.
     fixture.with(cx, |window, cx| {
         let down = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-2000.)));
         window.scroll("settings", down, cx);
     });
+    type_number(&fixture, cx, "set-versions", "20");
+    assert_eq!(file(&fixture)["history"], json!({ "versions": 20 }));
     // What is no number changes nothing and is said beside the numbers.
     type_number(&fixture, cx, "set-megabytes", "lots");
     assert!(fixture.label(cx, "settings-wrong").contains("250 still holds"));

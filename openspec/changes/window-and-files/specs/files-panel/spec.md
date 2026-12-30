@@ -84,7 +84,8 @@ open it in a tab that stays. Esc or an empty box SHALL bring the tree back.
 ### Requirement: The box leaves out what Find in Files leaves out
 
 The box SHALL list files of every kind, and SHALL leave out hidden files and folders and what a `.gitignore` names. It
-SHALL show at most 100 files, and SHALL say when there are more.
+SHALL show at most 100 files, and SHALL say when there are more. It SHALL look through at most 20,000 files of the
+folder, and SHALL say when the folder has more.
 
 #### Scenario: Copies made by a test run
 - **WHEN** `.gitignore` names `tests/out/`, which holds copies of `cws.bas`, and the user types `cws.bas`

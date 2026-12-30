@@ -165,6 +165,13 @@ impl Ide {
         }
     }
 
+    /// The name of the program that Run builds, and its command line.
+    pub(super) fn program_and_arguments(&self) -> Option<String> {
+        let program = self.program_to_run().ok()?;
+        let line = format!("{} {}", self.name_of_program(&program), self.options_to_run().arguments);
+        Some(line.trim_end().to_string())
+    }
+
     /// F5: builds the program that the file in front belongs to, and starts it with the debugger. One that is stopped
     /// goes on instead.
     pub(super) fn run_program(&mut self, _: &RunProgram, window: &mut Window, cx: &mut Context<Self>) {

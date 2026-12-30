@@ -55,6 +55,14 @@ the cursor.
   Enter
 - **THEN** the file is `army_rules.bm`
 
+#### Scenario: A file that came there meanwhile
+- **WHEN** another program makes `navy.bm` after the user typed that name for `army.bm`, and before the file is renamed
+- **THEN** both files are as before, and the box says that `navy.bm` exists already
+
+#### Scenario: A name that another tab has
+- **WHEN** `army.bm` was deleted while its tab had unsaved changes, and the user renames `battle.bm` to `army.bm`
+- **THEN** `battle.bm` keeps its name, and the box says that `army.bm` is open in another tab
+
 #### Scenario: F2 in the code
 - **WHEN** the cursor is in the code on `greet` and the user presses F2
 - **THEN** the box for the new name of `greet` opens, and no file is renamed

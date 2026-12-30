@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,7 +23,7 @@ use crate::lsp_client::LspClient;
 use crate::menus::MenuState;
 use crate::new_version::AskLatest;
 use crate::session::Session;
-use crate::setup::{CloseAnswer, CloseQuestion, Dialogs, PathAnswer, Setup};
+use crate::setup::{CloseAnswer, CloseQuestion, Dialogs, LinesAnswer, PathAnswer, Setup, YesOrNo};
 
 /// The key that saves: Cmd on macOS, Ctrl elsewhere.
 pub const SAVE: &str = if cfg!(target_os = "macos") { "cmd-s" } else { "ctrl-s" };
@@ -36,6 +37,12 @@ pub struct QueuedDialogs {
     close_answers: RefCell<VecDeque<CloseAnswer>>,
     closed_names: RefCell<Vec<String>>,
     explored: RefCell<Vec<PathBuf>>,
+    yes: RefCell<VecDeque<bool>>,
+    questions: RefCell<Vec<String>>,
+    recycling: RefCell<Option<Result<bool, String>>>,
+    recycled: RefCell<Vec<PathBuf>>,
+    lines_answers: RefCell<VecDeque<LinesAnswer>>,
+    lines_asked: RefCell<Vec<Vec<String>>>,
 }
 
 impl QueuedDialogs {
@@ -47,6 +54,43 @@ impl QueuedDialogs {
     /// Queues what the next question about unsaved changes answers.
     pub fn answer_close(&self, answer: CloseAnswer) {
         self.close_answers.borrow_mut().push_back(answer);
+    }
+
+    /// Queues what the next question about a deletion or a move answers.
+    pub fn answer_yes(&self, yes: bool) {
+        self.yes.borrow_mut().push_back(yes);
+    }
+
+    /// The questions about deletions, moves and lines, in order.
+    pub fn questions(&self) -> Vec<String> {
+        self.questions.borrow().clone()
+    }
+
+    /// What the Recycle Bin does from now on, in place of taking a file.
+    pub fn recycle_with(&self, does: Result<bool, String>) {
+        *self.recycling.borrow_mut() = Some(does);
+    }
+
+    /// What went to the Recycle Bin, in order.
+    pub fn recycled(&self) -> Vec<PathBuf> {
+        self.recycled.borrow().clone()
+    }
+
+    /// Queues what the next question about lines answers.
+    pub fn answer_lines(&self, answer: LinesAnswer) {
+        self.lines_answers.borrow_mut().push_back(answer);
+    }
+
+    /// The lines that each question about them listed.
+    pub fn lines_asked(&self) -> Vec<Vec<String>> {
+        self.lines_asked.borrow().clone()
+    }
+
+    /// The next queued yes, or no when none is queued.
+    fn next_yes(&self, question: String) -> YesOrNo {
+        self.questions.borrow_mut().push(question);
+        let answer = self.yes.borrow_mut().pop_front();
+        Box::pin(async move { answer.unwrap_or(false) })
     }
 
     /// The files the user was asked about when their tabs closed, in order.
@@ -104,6 +148,49 @@ impl Dialogs for QueuedDialogs {
         self.closed_names.borrow_mut().push(name.to_string());
         let answer = self.close_answers.borrow_mut().pop_front();
         Box::pin(async move { answer.unwrap_or(CloseAnswer::Cancel) })
+    }
+
+    /// Answers the next queued yes.
+    fn delete(&self, name: &str, folder: bool, _window: &mut gpui_kit::Window, _cx: &mut App) -> YesOrNo {
+        let kind = if folder { "folder" } else { "file" };
+        self.next_yes(format!("delete the {kind} {name}"))
+    }
+
+    /// Deletes it for good in the test's own folder, and notes the path.
+    fn recycle(&self, path: &Path, _cx: &mut App) -> Pin<Box<dyn Future<Output = Result<bool, String>>>> {
+        let does = self.recycling.borrow().clone();
+        let does = does.unwrap_or_else(|| {
+            assert!(path.starts_with(std::env::temp_dir()), "{path:?} is not a test's");
+            let gone = if path.is_dir() {
+                std::fs::remove_dir_all(path)
+            } else {
+                std::fs::remove_file(path)
+            };
+            gone.map(|()| true).map_err(|error| error.to_string())
+        });
+        if does == Ok(true) {
+            self.recycled.borrow_mut().push(path.to_path_buf());
+        }
+        Box::pin(async move { does })
+    }
+
+    /// Answers the next queued yes.
+    fn move_file(&self, name: &str, folder: &str, _window: &mut gpui_kit::Window, _cx: &mut App) -> YesOrNo {
+        self.next_yes(format!("move {name} into {folder}"))
+    }
+
+    /// Notes the lines, and answers the next queued answer, or Leave when none is queued.
+    fn change_lines(
+        &self,
+        name: &str,
+        lines: &[String],
+        _window: &mut gpui_kit::Window,
+        _cx: &mut App,
+    ) -> Pin<Box<dyn Future<Output = LinesAnswer>>> {
+        self.questions.borrow_mut().push(format!("change the lines of {name}"));
+        self.lines_asked.borrow_mut().push(lines.to_vec());
+        let answer = self.lines_answers.borrow_mut().pop_front();
+        Box::pin(async move { answer.unwrap_or(LinesAnswer::Leave) })
     }
 }
 
@@ -182,6 +269,12 @@ impl Fixture {
         Self::start_with(cx, Scratch::new(), |setup| setup.debugger = Some(debugger))
     }
 
+    /// Opens it with another program in Git's place.
+    pub fn open_with_git(cx: &mut TestAppContext, scratch: Scratch, git: &str) -> Self {
+        Self::init(cx);
+        Self::start_with(cx, scratch, |setup| setup.git = git.into())
+    }
+
     /// Opens it with this answer to which release is the latest.
     pub fn open_asking(cx: &mut TestAppContext, scratch: Scratch, latest: AskLatest) -> Self {
         Self::init(cx);
@@ -214,6 +307,7 @@ impl Fixture {
             data: scratch.0.join("data"),
             files: Vec::new(),
             requests: None,
+            git: "git".into(),
             dialogs: dialogs.clone(),
             probes: crate::health::tests::no_probes(),
             latest: Arc::new(|| Ok(None)),

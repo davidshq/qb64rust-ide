@@ -23,7 +23,7 @@ use crate::dap_client::{DapClient, Incoming, RunCommand, answer};
 use crate::files::{OnDisk, choose_encoding, decode, name_of, same_path};
 use crate::lsp_client::Answer;
 use crate::menus::{
-    PauseProgram, RemoveBreakpoints, RunToCursor, ShowBreakpoints, StepInto, StepOut, StepOver, StopAtErrors,
+    PauseProgram, RemoveBreakpoints, RunToCursor, ShowDebug, StepInto, StepOut, StepOver, StopAtErrors,
     ToggleBreakpoint,
 };
 use crate::program::{Console, Kind, Program, kind_of};
@@ -940,12 +940,12 @@ impl Ide {
 
     // Panels.
 
-    /// View, Breakpoints.
-    pub(super) fn show_breakpoints(&mut self, _: &ShowBreakpoints, _: &mut Window, cx: &mut Context<Self>) {
-        self.open_left(LeftTab::Breakpoints, cx);
+    /// View, Run and Debug: the call stack and the breakpoints.
+    pub(super) fn show_debug(&mut self, _: &ShowDebug, _: &mut Window, cx: &mut Context<Self>) {
+        self.open_left(LeftTab::Debug, cx);
     }
 
-    /// Opens the left panel on `tab`.
+    /// Opens the left panel on the view `tab`.
     pub(super) fn open_left(&mut self, tab: LeftTab, cx: &mut Context<Self>) {
         let was_open = self.is_open(Panel::Left);
         self.left_open = true;

@@ -194,7 +194,7 @@ fn the_list_goes_to_a_breakpoint_of_a_closed_file(cx: &mut TestAppContext) {
     fixture.press(cx, "ctrl-w");
     fixture.open_file(cx, "game.bas", EIGHT);
     f9(&fixture, cx, 2);
-    fixture.choose(cx, "View", "Breakpoints");
+    fixture.choose(cx, "View", "Run and Debug");
     let rows = fixture.with(cx, |window, _| {
         [0usize, 1].map(|ix| window.find(("breakpoint", ix)).label().unwrap_or_default().to_string())
     });
@@ -212,7 +212,7 @@ fn the_list_removes_one_and_the_menu_all(cx: &mut TestAppContext) {
     for line in [2, 5, 8] {
         f9(&fixture, cx, line);
     }
-    fixture.choose(cx, "View", "Breakpoints");
+    fixture.choose(cx, "View", "Run and Debug");
     fixture.with(cx, |window, cx| window.click(("remove-breakpoint", 1usize), cx));
     cx.run_until_parked();
     assert_eq!(margin(&fixture, cx), "2● 8●");

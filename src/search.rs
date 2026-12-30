@@ -258,6 +258,40 @@ fn is_file(entry: &DirEntry) -> bool {
     kind.is_file() || kind.is_symlink() && entry.path().is_file()
 }
 
+/// A walk over what is in `folder`, in the order of the names, without hidden files and what a `.gitignore` names.
+fn walk_of(folder: &Path) -> WalkBuilder {
+    let mut walk = WalkBuilder::new(folder);
+    walk.hidden(true)
+        .git_ignore(true)
+        .require_git(false)
+        .parents(false)
+        .git_global(false)
+        .git_exclude(false)
+        .ignore(false)
+        // As Git does on these systems.
+        .ignore_case_insensitive(cfg!(any(windows, target_os = "macos")))
+        .follow_links(false)
+        .sort_by_file_name(|a, b| {
+            let lower = |name: &std::ffi::OsStr| name.to_string_lossy().to_lowercase();
+            match lower(a).cmp(&lower(b)) {
+                Ordering::Equal => a.cmp(b),
+                other => other,
+            }
+        });
+    walk
+}
+
+/// The files of a folder that a search looks in, those that are no text too, up to `most`, and whether there are more.
+/// What cannot be read is left out.
+pub fn files_in(folder: &Path, most: usize) -> (Vec<PathBuf>, bool) {
+    let entries = walk_of(folder).build().flatten();
+    let files = entries.filter(is_file).map(DirEntry::into_path);
+    let mut files: Vec<PathBuf> = files.take(most + 1).collect();
+    let more = files.len() > most;
+    files.truncate(most);
+    (files, more)
+}
+
 /// Looks for `finder` in `scope`, until it is done or stopped.
 pub fn search(finder: &Finder, scope: &Scope, progress: &Progress) -> Found {
     let is_in = |open: &&OpenText| scope.only.as_ref().is_none_or(|only| contains(only, &open.path));
@@ -301,24 +335,7 @@ impl<'a, I: Iterator<Item = (Vec<String>, &'a OpenText)>> Searching<'a, I> {
 
     /// Searches the files of `folder`, and the open ones between them.
     fn walk(&mut self, folder: &Path, only: Option<&Path>) {
-        let mut walk = WalkBuilder::new(folder);
-        walk.hidden(true)
-            .git_ignore(true)
-            .require_git(false)
-            .parents(false)
-            .git_global(false)
-            .git_exclude(false)
-            .ignore(false)
-            // As Git does on these systems.
-            .ignore_case_insensitive(cfg!(any(windows, target_os = "macos")))
-            .follow_links(false)
-            .sort_by_file_name(|a, b| {
-                let lower = |name: &std::ffi::OsStr| name.to_string_lossy().to_lowercase();
-                match lower(a).cmp(&lower(b)) {
-                    Ordering::Equal => a.cmp(b),
-                    other => other,
-                }
-            });
+        let mut walk = walk_of(folder);
         if let Some(only) = only.map(Path::to_path_buf) {
             walk.filter_entry(move |entry| {
                 let path = entry.path();
@@ -588,6 +605,19 @@ mod tests {
             });
         }
         assert_eq!(names(&supply(&scope)), ["b.txt", "copy.bas", "rules.bas"]);
+    }
+
+    #[test]
+    fn the_files_of_a_folder_end_at_the_most() {
+        let scratch = Scratch::new();
+        write(&scratch.0, &[("a.bas", b""), ("b/c.bas", b""), ("d.bas", b"")]);
+        let in_folder = |most| {
+            let (files, more) = files_in(&scratch.0, most);
+            (files.iter().map(|path| name_of(path)).collect::<Vec<_>>(), more)
+        };
+        assert_eq!(in_folder(2), (vec!["a.bas".into(), "c.bas".into()], true));
+        assert_eq!(in_folder(3).0.len(), 3);
+        assert!(!in_folder(3).1);
     }
 
     #[test]

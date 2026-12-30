@@ -22,8 +22,8 @@ use crate::assets;
 use crate::breakpoints::Mark;
 use crate::files::name_of;
 use crate::menus::{
-    CancelChange, ChangeValue, CloseRow, NextRow, OpenRow, PreviousRow, ShowCallStack, ShowVariables, ShowWatch,
-    StopWatching, VALUE_BOX_CONTEXT, VALUES_CONTEXT, WatchName,
+    CancelChange, ChangeValue, CloseRow, NextRow, OpenRow, PreviousRow, ShowVariables, ShowWatch, StopWatching,
+    VALUE_BOX_CONTEXT, VALUES_CONTEXT, WatchName,
 };
 use crate::providers::in_string_or_comment;
 use crate::values::{self, Place, Row, Target, Values};
@@ -226,7 +226,7 @@ impl Ide {
         rows
     }
 
-    /// The Breakpoints tab: each a button that goes to its line, with a ✕ that removes it.
+    /// The list of breakpoints: each a button that goes to its line, with a ✕ that removes it.
     pub(super) fn render_breakpoints(&self, cx: &mut Context<Self>) -> AnyElement {
         let rows = Rc::new(self.breakpoint_rows());
         if rows.is_empty() {
@@ -275,11 +275,6 @@ impl Ide {
 
     // The call stack.
 
-    /// View, Call Stack.
-    pub(super) fn show_call_stack(&mut self, _: &ShowCallStack, _: &mut Window, cx: &mut Context<Self>) {
-        self.open_left(LeftTab::CallStack, cx);
-    }
-
     /// Shows the line and the variables of the SUB at `ix` of the call stack.
     fn choose_frame(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.session_mut().filter(|session| session.doing == Doing::Stopped) else {
@@ -300,8 +295,14 @@ impl Ide {
             .into_any_element()
     }
 
-    /// The Call Stack tab: what runs, the innermost first, each a button that shows its line.
+    /// The call stack: what runs, the innermost first, each a button that shows its line.
     pub(super) fn render_call_stack(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.doing().is_none() {
+            return Label::new("No program runs with the debugger.")
+                .p_2()
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element();
+        }
         let Some(session) = self.session().filter(|session| session.shows_stop()) else {
             return Self::render_running(cx);
         };
@@ -807,25 +808,25 @@ impl Ide {
 
     // The panels.
 
-    /// The first stop of a program opens Variables and Call Stack, and remembers what was there (spec "The debugger's
+    /// The first stop of a program opens Variables and Run and Debug, and remembers what was there (spec "The debugger's
     /// panels come and go with the stop").
     pub(super) fn open_stop_panels(&mut self, cx: &mut Context<Self>) {
         if self.before_stop.is_some() {
             return;
         }
         self.before_stop = Some(((self.left_open, self.left_tab), (self.right_open, self.right_tab)));
-        self.open_left(LeftTab::CallStack, cx);
+        self.open_left(LeftTab::Debug, cx);
         self.open_right(RightTab::Variables, cx);
     }
 
-    /// The program is gone: a side panel with a tab of the debugger in front is as it was before the first stop. One that
+    /// The program is gone: a side panel with the debugger's in front is as it was before the first stop. One that
     /// the user closed stays closed.
     pub(super) fn close_stop_panels(&mut self, cx: &mut Context<Self>) {
         let Some((left, right)) = self.before_stop.take() else {
             return;
         };
         self.note_panel_sizes(cx);
-        if self.left_tab == LeftTab::CallStack {
+        if self.left_tab == LeftTab::Debug {
             self.left_tab = left.1;
             self.left_open &= left.0;
             self.ask_subs_now(cx);

@@ -18,7 +18,12 @@ mod dap_client;
 #[cfg(test)]
 mod debugging_tests;
 mod edits;
+mod file_changes;
 mod files;
+#[cfg(test)]
+mod files_changing_tests;
+#[cfg(test)]
+mod files_marks_tests;
 #[cfg(test)]
 mod files_panel_tests;
 #[cfg(test)]
@@ -27,6 +32,7 @@ mod files_tests;
 mod find_files_tests;
 mod folder;
 mod folding;
+mod git_state;
 mod health;
 #[cfg(test)]
 mod help_tests;
@@ -47,6 +53,7 @@ mod place;
 mod places;
 #[cfg(test)]
 mod plain_text_tests;
+mod problems;
 mod program;
 mod providers;
 mod run_options;
@@ -66,6 +73,8 @@ mod tools_tests;
 #[cfg(test)]
 mod typing_tests;
 mod values;
+#[cfg(test)]
+mod window_layout_tests;
 #[cfg(test)]
 mod window_tests;
 

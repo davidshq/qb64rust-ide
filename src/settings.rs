@@ -14,6 +14,10 @@ pub const SETTINGS_FILE: &str = "settings.json";
 /// The smallest and the largest size of the text.
 pub const TEXT_SIZES: std::ops::RangeInclusive<u64> = 8..=48;
 
+/// The two values of the setting for the lines that include a renamed file.
+const LINES_ASK: &str = "ask";
+const LINES_ALWAYS: &str = "always";
+
 /// The colors of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Colors {
@@ -61,8 +65,12 @@ pub struct Settings {
     pub colors: Colors,
     /// The size of the code's text, in pixels before the system's own scale.
     pub text_size: u64,
+    /// Whether the toolbar is shown.
+    pub toolbar: bool,
     /// Whether each line is laid out as the cursor leaves it.
     pub tidy_lines: bool,
+    /// Whether the lines that include a renamed file are changed without asking.
+    pub include_lines: bool,
     /// What the history keeps.
     pub history: Limits,
 }
@@ -73,7 +81,9 @@ impl Default for Settings {
         Self {
             colors: Colors::System,
             text_size: 13,
+            toolbar: true,
             tidy_lines: false,
+            include_lines: false,
             history: Limits::default(),
         }
     }
@@ -117,22 +127,36 @@ impl Settings {
                 }
             }
         }
+        match &look["toolbar"] {
+            Value::Null => {}
+            Value::Bool(on) => settings.toolbar = *on,
+            other => wrong.push(refused("toolbar", "true or false", other)),
+        }
         match &file["typing"]["tidy_lines"] {
             Value::Null => {}
             Value::Bool(on) => settings.tidy_lines = *on,
             other => wrong.push(refused("tidy_lines", "true or false", other)),
+        }
+        match &file["files"]["include_lines"] {
+            Value::Null => {}
+            value if *value == LINES_ASK => {}
+            value if *value == LINES_ALWAYS => settings.include_lines = true,
+            other => wrong.push(refused("include_lines", "\"ask\" or \"always\"", other)),
         }
         settings.history = Limits::read(&file["history"], &mut wrong);
         (settings, wrong)
     }
 
     /// The settings as `settings.json` holds them: the group, the key and the value of each.
-    fn values(&self) -> [(&'static str, &'static str, Value); 7] {
+    fn values(&self) -> [(&'static str, &'static str, Value); 9] {
         let history = &self.history;
+        let include_lines = if self.include_lines { LINES_ALWAYS } else { LINES_ASK };
         [
             ("look", "colors", json!(self.colors.id())),
             ("look", "text_size", json!(self.text_size)),
+            ("look", "toolbar", json!(self.toolbar)),
             ("typing", "tidy_lines", json!(self.tidy_lines)),
+            ("files", "include_lines", json!(include_lines)),
             ("history", "every_version_days", json!(history.every_version_days)),
             ("history", "days", json!(history.days)),
             ("history", "versions", json!(history.versions)),
@@ -215,6 +239,22 @@ mod tests {
         for text in ["{}", "[]", r#"{ "history": { "versions": null } }"#] {
             assert_eq!(Settings::read(text), (Settings::default(), vec![]), "{text}");
         }
+    }
+
+    #[test]
+    fn a_file_without_the_key_shows_the_toolbar() {
+        let toolbar = |text: &str| Settings::read(text).0.toolbar;
+        assert!(toolbar(r#"{ "look": { "colors": "dark" } }"#));
+        assert!(!toolbar(r#"{ "look": { "toolbar": false } }"#));
+    }
+
+    #[test]
+    fn a_file_without_the_key_asks_about_the_lines() {
+        let always = |text: &str| Settings::read(text).0.include_lines;
+        assert!(!always("{}") && !always(r#"{ "files": { "include_lines": "ask" } }"#));
+        assert!(always(r#"{ "files": { "include_lines": "always" } }"#));
+        let (settings, wrong) = Settings::read(r#"{ "files": { "include_lines": true } }"#);
+        assert!(!settings.include_lines && wrong[0].contains("`include_lines`"));
     }
 
     #[test]

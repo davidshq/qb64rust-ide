@@ -108,6 +108,9 @@ impl Ide {
             self.status = self.live_status();
         }
         self.close_anyway = false;
+        if self.tabs[ix].edited() {
+            self.keep_tab(id, cx);
+        }
         self.declare_new(id, window, cx);
         self.keep_soon(cx);
         cx.notify();
@@ -462,6 +465,7 @@ impl Ide {
         tab.disk = hash(bytes);
         tab.stamp = Stamp::of(&tab.path);
         tab.missing = false;
+        tab.looked = false;
         // Save As leaves the file that another program changed, and the question about it.
         tab.conflict = None;
         // After a conversion the declaration of before would misread the file when it is loaded again.
@@ -486,7 +490,7 @@ impl Ide {
     }
 
     /// Adds a version to a file's history; gives why when it could not be kept.
-    fn add_version(&self, path: &Path, bytes: &[u8], encoding: Encoding, time: i64) -> Option<String> {
+    pub(super) fn add_version(&self, path: &Path, bytes: &[u8], encoding: Encoding, time: i64) -> Option<String> {
         self.history
             .add(path, bytes, encoding, time)
             .err()
@@ -1002,9 +1006,9 @@ impl Ide {
             let why = format!("The breakpoints could not be kept for the next start: {error}");
             self.say(Status::Problem(why), cx);
         }
-        // With the call stack in front the debugger has opened the panel, so what was there before the stop counts.
+        // With Run and Debug in front the debugger has opened the panel, so what was there before the stop counts.
         let left_open = match self.before_stop {
-            Some(((before, _), _)) if self.left_tab == LeftTab::CallStack => self.left_open && before,
+            Some(((before, _), _)) if self.left_tab == LeftTab::Debug => self.left_open && before,
             _ => self.left_open,
         };
         let mut state = State {
@@ -1013,6 +1017,7 @@ impl Ide {
             window: self.window_place,
             panels: self.panel_sizes,
             left_closed: !left_open,
+            outline_open: self.outline_open,
             folder: self.files.folder.opened().map(Path::to_path_buf),
             ..State::default()
         };
@@ -1026,6 +1031,7 @@ impl Ide {
                 fresh: tab.fresh,
                 started: tab.started,
                 declared: tab.declared_line,
+                looked: tab.looked,
                 format: tab.format,
                 saved_format: tab.saved.1,
                 disk: tab.disk.clone(),
@@ -1104,6 +1110,7 @@ impl Ide {
         };
         tab.fresh = state.fresh;
         tab.declared_line = state.declared;
+        tab.looked = state.looked;
         tab.scroll = Some(state.scroll);
         tab.unsaved = state.unsaved;
         tab.editor.update(cx, |editor, cx| {

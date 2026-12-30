@@ -8,8 +8,14 @@ What changed in QB64Rust IDE. Each version carries its own copy of the compiler;
 - **The debugger.** F5 runs a program with it: the program stops at a breakpoint (F9), where a runtime error happens, or
   with Pause. Step through the lines with F10, F11 and Shift+F11, look at the call stack and the variables, watch names,
   and change a value. Ctrl+F5 runs without the debugger.
-- **The Files panel** (Ctrl+Shift+E) shows the folder of the program, and a click opens a file of it. File, Open Folder
-  keeps another folder there.
+- **The window has a new layout.** Icons at the left edge choose Files, Search, or Run and Debug. The SUBs list is the
+  Outline, below the files. The toolbar can be hidden, in the View menu. A path above the code names the file's folders and
+  the SUB, and the status line shows the Git branch, the errors and warnings, and the cursor's place.
+- **The Files view** (Ctrl+Shift+E) shows the folder of the program. File, Open Folder keeps another folder there. A click
+  shows a file in a tab that the next click uses again, and a double-click opens it to stay. Ctrl+P finds a file by its name.
+  Errors, Git's changes and the program that Run starts are marked.
+- **Files are made, renamed, moved, copied and deleted in the tree.** Delete puts them in the Recycle Bin. After a rename or a
+  move the IDE offers to change the `$INCLUDE` lines that name the file.
 - **Find in Files** (Ctrl+Shift+F) searches that folder and the open files, with their unsaved changes. **Replace** beside
   it changes every match listed, or none. The changed files stay open and unsaved, and Undo takes it back.
 - A file that is not BASIC, such as `qb64rust.toml` or a `README.md`, opens as plain text: no errors, no colors, and no

@@ -1,8 +1,9 @@
 //! The window's state and its commands: the server, the panels and the places the user goes to. The open files are in
 //! `tabs.rs`, reading and writing them in `saving.rs`, building and running in `running.rs`, the tools that rest on the
-//! language server in `tools.rs`, help while typing in `typing.rs`, the Files tab in `files_panel.rs`, the Find
-//! Results tab in `find_files.rs`, the Help tab in `help.rs`, the debugger in `debugging.rs` and `debug_panels.rs`, and
-//! how the rest is drawn in `layout.rs`.
+//! language server in `tools.rs`, help while typing in `typing.rs`, the tree of files in `files_panel.rs`, what
+//! the user does to its files in `files_moving.rs`, the Search view in `find_files.rs`, the box Find a File in
+//! `find_name.rs`, the Help tab in `help.rs`, the debugger in `debugging.rs` and `debug_panels.rs`, the left side in
+//! `side.rs`, the path above the code in `path_line.rs`, and how the rest is drawn in `layout.rs`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,7 @@ use crate::history::History;
 use crate::lsp_client::{LspClient, path_of};
 use crate::menus::{CloseGoToLine, Debugging, Exit, GoBack, GoForward, GoToLine, MenuState, ShowOutput, ShowProblems};
 use crate::places::{Place, Places};
+use crate::problems::AllProblems;
 use crate::program::ConsoleText;
 use crate::providers::StoppedAt;
 use crate::run_options::RunOptions;
@@ -42,12 +44,16 @@ mod debugging;
 mod files_panel;
 #[path = "find_files.rs"]
 mod find_files;
+#[path = "find_name.rs"]
+mod find_name;
 #[path = "help.rs"]
 mod help;
 #[path = "installation.rs"]
 mod installation;
 #[path = "layout.rs"]
 mod layout;
+#[path = "path_line.rs"]
+mod path_line;
 #[path = "running.rs"]
 mod running;
 #[path = "saving.rs"]
@@ -56,6 +62,8 @@ mod saving;
 mod selecting;
 #[path = "settings_form.rs"]
 mod settings_form;
+#[path = "side.rs"]
+mod side;
 #[path = "tabs.rs"]
 mod tabs;
 #[path = "tools.rs"]
@@ -69,6 +77,7 @@ use debugging::Doing;
 pub use debugging::First;
 use files_panel::FilesPanel;
 use find_files::FindFiles;
+use find_name::FindName;
 use help::Help;
 use running::{ArgumentsQuestion, Goal, Running};
 use saving::Versions;
@@ -107,38 +116,32 @@ pub enum Status {
 /// The three panels around the code, each with one job (study 01 §5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
-    /// Moving around the program: Files, SUBs, Breakpoints and Call Stack.
+    /// Moving around the program: Files with its Outline, Search, or Run and Debug.
     Left,
     /// What is read beside the code: Help, History, Variables and Watch.
     Right,
-    /// Lists and the program's output: Problems, Output and Find Results.
+    /// What comes from a build: Problems and Output.
     Bottom,
 }
 
-/// The tabs of the left panel.
+/// The views of the left panel, each with an icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeftTab {
-    /// The folder of the program.
+    /// The folder of the program, and the Outline: its SUBs and FUNCTIONs.
     Files,
-    /// The SUBs and FUNCTIONs of the program.
-    Subs,
-    /// The breakpoints of all files.
-    Breakpoints,
-    /// The SUBs and FUNCTIONs that a stopped program is in.
-    CallStack,
+    /// The lines with a text, or the uses of a name.
+    Search,
+    /// The SUBs and FUNCTIONs that a stopped program is in, and the breakpoints of all files.
+    Debug,
 }
 
 impl LeftTab {
-    /// The tabs in the order they are drawn.
-    pub const ALL: [LeftTab; 4] = [LeftTab::Files, LeftTab::Subs, LeftTab::Breakpoints, LeftTab::CallStack];
-
-    /// The tab's name.
+    /// The view's name.
     pub fn name(self) -> &'static str {
         match self {
             LeftTab::Files => "Files",
-            LeftTab::Subs => "SUBs",
-            LeftTab::Breakpoints => "Breakpoints",
-            LeftTab::CallStack => "Call Stack",
+            LeftTab::Search => "Search",
+            LeftTab::Debug => "Run and Debug",
         }
     }
 }
@@ -200,20 +203,17 @@ pub enum BottomTab {
     Problems,
     /// Everything the last build printed.
     Output,
-    /// The lines with a text, or the uses of a name.
-    FindResults,
 }
 
 impl BottomTab {
     /// The tabs in the order they are drawn.
-    pub const ALL: [BottomTab; 3] = [BottomTab::Problems, BottomTab::Output, BottomTab::FindResults];
+    pub const ALL: [BottomTab; 2] = [BottomTab::Problems, BottomTab::Output];
 
     /// The tab's name.
     pub fn name(self) -> &'static str {
         match self {
             BottomTab::Problems => "Problems",
             BottomTab::Output => "Output",
-            BottomTab::FindResults => "Find Results",
         }
     }
 }
@@ -235,6 +235,10 @@ pub struct Ide {
     /// The size the user gave each of them, kept for the next start.
     panel_sizes: [Option<f32>; 3],
     left_tab: LeftTab,
+    /// Whether the Outline below the tree is open, or only its heading.
+    outline_open: bool,
+    /// The sizes of the tree and the Outline.
+    outline_rows: Entity<ResizableState>,
     right_tab: RightTab,
     bottom_tab: BottomTab,
     /// Where the keys go while a panel has them, so that Esc can close it.
@@ -263,6 +267,7 @@ pub struct Ide {
     go_to_line: Option<LineQuestion>,
     rename: Option<RenameQuestion>,
     files: FilesPanel,
+    find_name: FindName,
     /// The SUBs and FUNCTIONs of the open programs, in the order of the list.
     subs: Vec<Rc<Sub>>,
     /// What the names of the SUBs list are to contain.
@@ -304,6 +309,8 @@ pub struct Ide {
     menus: MenuState,
     setup: Setup,
     status: Status,
+    /// What the server says is wrong, file by file.
+    problems: AllProblems,
     /// The last build's messages.
     messages: Vec<Message>,
     /// Everything the last build printed; `None` before the first build.
@@ -330,7 +337,7 @@ pub struct Ide {
     /// The command line and the like of each program.
     run_options: RunOptions,
     breakpoints: Breakpoints,
-    /// The texts of the closed files that the Breakpoints tab shows lines of, as read when it was opened.
+    /// The texts of the closed files that the list of breakpoints shows lines of, as read when it was opened.
     closed_texts: HashMap<PathBuf, String>,
     /// The texts of the open files when the program was last built for the debugger.
     built_texts: Vec<(PathBuf, SharedString)>,
@@ -340,8 +347,8 @@ pub struct Ide {
     value_panel: ValuePanel,
     /// Where the program is stopped, for the value under the mouse.
     stopped: Rc<StoppedAt>,
-    /// Whether the left and the right panel were open, and on which tab, before the first stop of the program that runs
-    /// with the debugger. From then on its tabs are shown.
+    /// Whether the left and the right panel were open, and on what, before the first stop of the program that runs with
+    /// the debugger. From then on its tabs are shown.
     before_stop: Option<((bool, LeftTab), (bool, RightTab))>,
     arguments: Option<ArgumentsQuestion>,
     /// The program the last build was of, whose folder the messages' files are named from.
@@ -406,6 +413,8 @@ impl Ide {
             sized: [false; 3],
             panel_sizes: restored.panels,
             left_tab: LeftTab::Files,
+            outline_open: restored.outline_open,
+            outline_rows: cx.new(|_| ResizableState::default()),
             right_tab: RightTab::Help,
             bottom_tab: BottomTab::Problems,
             left_focus: cx.focus_handle(),
@@ -423,6 +432,7 @@ impl Ide {
             go_to_line: None,
             rename: None,
             files: FilesPanel::new(folder, cx),
+            find_name: FindName::new(window, cx),
             subs: Vec::new(),
             sub_filter,
             asking_subs: None,
@@ -450,6 +460,7 @@ impl Ide {
             menus,
             setup,
             status: Status::Ready,
+            problems: AllProblems::default(),
             messages: Vec::new(),
             build_output: None,
             output,
@@ -615,15 +626,19 @@ impl Ide {
     fn show_diagnostics(&mut self, params: &Value, window: &mut Window, cx: &mut Context<Self>) {
         // They come after each parse, for the files that are not open too.
         self.subs_may_have_changed(cx);
-        // An include file may have any ending. With one that is not BASIC's it is shown as plain text.
-        let Some(ix) = self.tab_of_uri(params).filter(|ix| self.tabs[*ix].is_basic()) else {
-            return;
-        };
         let found: Vec<lsp_types::Diagnostic> = params
             .get("diagnostics")
             .cloned()
             .and_then(|d| serde_json::from_value(d).ok())
             .unwrap_or_default();
+        if let Some(path) = params.get("uri").and_then(Value::as_str).and_then(path_of) {
+            self.problems.found(&path, &found);
+            cx.notify();
+        }
+        // An include file may have any ending. With one that is not BASIC's it is shown as plain text.
+        let Some(ix) = self.tab_of_uri(params).filter(|ix| self.tabs[*ix].is_basic()) else {
+            return;
+        };
         let errors = found
             .iter()
             .filter(|d| d.severity == Some(lsp_types::DiagnosticSeverity::ERROR))
@@ -631,6 +646,7 @@ impl Ide {
             .collect();
         let tab = &mut self.tabs[ix];
         tab.errors = Some(errors);
+        tab.sections_stale = true;
         tab.diagnostics.clone_from(&found);
         tab.editor.update(cx, |state, cx| {
             if let Some(set) = state.diagnostics_mut() {
@@ -647,6 +663,7 @@ impl Ide {
         {
             self.status = self.live_status();
         }
+        self.ask_sections(cx);
         self.tidy_refused = false;
         self.tidy(self.tabs[ix].id, window, cx);
         cx.notify();
@@ -760,6 +777,13 @@ impl Ide {
         self.go_to_file(self.file_of(message), Some(at), window, cx);
     }
 
+    /// A click on the count of errors in the status line: goes to the first one.
+    fn go_to_first_error(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((path, at)) = self.problems.first(&self.tab().path) {
+            self.go_to_found(path, at, window, cx);
+        }
+    }
+
     /// Alt+Left: goes to the place before the last jump.
     fn go_back(&mut self, _: &GoBack, window: &mut Window, cx: &mut Context<Self>) {
         let here = self.here(cx);
@@ -866,6 +890,7 @@ impl Ide {
             },
             stops_at_errors: !self.options_to_run().ignore_errors,
             has_stopped: self.before_stop.is_some(),
+            toolbar: self.settings.toolbar,
         };
         if state != self.menus {
             crate::menus::set_menus(&state, cx);
@@ -944,6 +969,18 @@ impl Ide {
         let files = shown.map_or(&[][..], |state| state.read(cx).files());
         let lines = files.iter().flat_map(|file| file.source_lines());
         lines.map(|(_, line)| line.to_string()).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The lines of a file's breakpoints, from 0, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn marked_lines(&self, path: &Path) -> Vec<u32> {
+        self.breakpoints.of(path).iter().map(|mark| mark.line).collect()
+    }
+
+    /// How many versions the History tab lists, for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn versions_listed(&self) -> usize {
+        self.versions.as_ref().map_or(0, |versions| versions.rows.len())
     }
 
     /// Whether any file has a breakpoint, for the window's tests.

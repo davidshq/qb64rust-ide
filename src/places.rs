@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::files::same_path;
+use crate::files::{moved, same_path};
 
 /// The most places that are remembered.
 const LIMIT: usize = 100;
@@ -75,11 +75,11 @@ impl Places {
         self.at = until_here.saturating_sub(1);
     }
 
-    /// The file `old` is now `new`, as after a Save As of a new program.
+    /// The file `old` is now `new`, as after a Save As of a new program, or the folder `old` is.
     pub fn renamed(&mut self, old: &std::path::Path, new: &std::path::Path) {
         for place in &mut self.list {
-            if same_path(&place.path, old) {
-                place.path = new.to_path_buf();
+            if let Some(path) = moved(&place.path, old, new) {
+                place.path = path;
             }
         }
     }

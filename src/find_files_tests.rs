@@ -6,6 +6,7 @@ use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt;
 use serde_json::json;
 
+use crate::files_panel_tests::choose;
 use crate::lsp_client::{StandIn, file_uri};
 use crate::setup::CloseAnswer;
 use crate::window_tests::{Fixture, SAVE, Scratch};
@@ -59,7 +60,7 @@ fn find(fixture: &Fixture, cx: &mut TestAppContext, text: &str) -> String {
     fixture.label(cx, "find-title")
 }
 
-/// What the rows in view say. There is room for four.
+/// What the rows in view say.
 fn rows(fixture: &Fixture, cx: &mut TestAppContext) -> Vec<String> {
     fixture.with(cx, |window, _| {
         (0usize..)
@@ -130,7 +131,7 @@ fn the_key_searches_the_folder_for_the_selected_text(cx: &mut TestAppContext) {
         fixture.press(cx, "shift-right");
     }
     open_find(&fixture, cx);
-    assert_eq!(fixture.label(cx, "bottom-panel"), "Find Results");
+    assert_eq!(fixture.label(cx, "left-panel"), "Search");
     assert_eq!(box_text(&fixture, cx), "Supply");
     assert_eq!(fixture.label(cx, "find-place"), "in cws");
     fixture.press(cx, "enter");
@@ -144,6 +145,7 @@ fn the_key_searches_the_folder_for_the_selected_text(cx: &mut TestAppContext) {
             format!("{navy}, line 1: ' supply by sea"),
             format!("{navy}, line 2: PRINT \"SUPPLY\"; army.strength"),
             "cws.bas, line 2: Supply = 2".into(),
+            "readme.txt, line 1: How supply works.".into(),
         ]
     );
     assert!(!has(&fixture, cx, "help-panel"), "a search opens no other panel");
@@ -169,7 +171,7 @@ fn the_box_keeps_the_last_text_when_none_is_selected(cx: &mut TestAppContext) {
 fn find_in_files_is_in_the_search_menu(cx: &mut TestAppContext) {
     let fixture = open_program(cx);
     fixture.choose(cx, "Search", "Find in Files…");
-    assert_eq!(fixture.label(cx, "bottom-panel"), "Find Results");
+    assert_eq!(fixture.label(cx, "left-panel"), "Search");
     type_text(&fixture, cx, "typed");
     assert_eq!(box_text(&fixture, cx), "typed");
 }
@@ -226,10 +228,7 @@ fn one_folder_is_searched_until_the_next_key(cx: &mut TestAppContext) {
         window.within("files").right_click(("file", 0usize), cx)
     });
     cx.run_until_parked();
-    let items = fixture.menu_items(cx);
-    assert_eq!(items, ["Find in This Folder", "Show in Explorer"]);
-    fixture.with(cx, |window, cx| window.within("popup-menu").click(0usize, cx));
-    cx.run_until_parked();
+    choose(&fixture, cx, "Find in This Folder");
     assert_eq!(fixture.label(cx, "find-place"), "in commands");
     type_text(&fixture, cx, "supply");
     fixture.press(cx, "enter");
@@ -288,7 +287,7 @@ fn a_click_goes_to_the_line_and_go_back_returns(cx: &mut TestAppContext) {
     click(&fixture, cx, ("use", 0usize));
     assert_eq!(fixture.files(cx), "cws.bas [army.bm]");
     assert_eq!(fixture.cursor(cx), (2, 3));
-    assert_eq!(rows(&fixture, cx).len(), 4);
+    assert_eq!(rows(&fixture, cx).len(), 5);
     fixture.choose(cx, "Search", "Go Back");
     assert_eq!(fixture.files(cx), "[cws.bas] army.bm");
 }

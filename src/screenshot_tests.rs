@@ -26,7 +26,7 @@ use crate::assets::Assets;
 use crate::compiler::{Built, Message, Severity};
 use crate::dap_client::StandIn;
 use crate::debugging_tests::with_values;
-use crate::menus::{FindInFiles, ShowBreakpoints, ShowFiles, ToggleBreakpoint};
+use crate::menus::{FindInFiles, ShowDebug, ShowFiles, ToggleBreakpoint};
 use crate::session::Session;
 use crate::settings::{Colors, Settings};
 use crate::setup::Setup;
@@ -113,6 +113,7 @@ fn open_with(
         data: scratch.0.join("data"),
         files: Vec::new(),
         requests: None,
+        git: "git".into(),
         dialogs: Rc::new(QueuedDialogs::default()),
         probes: crate::health::tests::no_probes(),
         latest: std::sync::Arc::new(|| Ok(None)),
@@ -204,7 +205,7 @@ fn a_breakpoint_is_drawn_beside_its_line_in_every_theme() {
     let (window, ide) = open(&mut cx, &scratch);
     cx.update_window(window, |_, window, cx| {
         window.dispatch_action(Box::new(ToggleBreakpoint), cx);
-        window.dispatch_action(Box::new(ShowBreakpoints), cx);
+        window.dispatch_action(Box::new(ShowDebug), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -288,7 +289,7 @@ fn the_results_of_a_search_are_drawn_in_every_theme() {
     .unwrap();
     for (colors, name) in THEMES {
         set_colors(&mut cx, window, colors);
-        let panel = bounds(&mut cx, window, "bottom-panel");
+        let panel = bounds(&mut cx, window, "left-panel");
         let ids = ["match-case", "whole-word", "find-place", "replace-found", "find-title"];
         let mut parts: Vec<_> = ids.iter().map(|id| bounds(&mut cx, window, *id)).collect();
         parts.extend([0usize, 1].map(|ix| bounds(&mut cx, window, ("use", ix))));
@@ -393,8 +394,6 @@ fn a_stop_is_drawn_in_every_theme() {
             px(280.),
             "both side panels opened at once, each at its own size"
         );
-        let close = bounds(&mut cx, window, "close-left");
-        assert!(close.right() <= left.right(), "the ✕ is in the panel: {close:?}");
         for ((colors, name), cursor_line) in THEMES.into_iter().zip(cursor_line) {
             set_colors(&mut cx, window, colors);
             let image = picture(&mut cx, window, &format!("{what}-{name}"));

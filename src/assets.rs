@@ -2,7 +2,22 @@
 
 use std::borrow::Cow;
 
+use gpui_kit::assets::icon_assets;
 use gpui_kit::{AssetSource, SharedString};
+
+// Those of the library's pictures that its own controls do not use. The library puts only the others into a program.
+icon_assets!(
+    Extra,
+    [
+        BugPlay,
+        CircleQuestionMark,
+        CopyMinus,
+        FilePlus,
+        Files,
+        FolderPlus,
+        GitBranch
+    ]
+);
 
 /// A breakpoint.
 pub const BREAKPOINT: &str = "ide/breakpoint.svg";
@@ -39,8 +54,11 @@ pub struct Assets;
 impl AssetSource for Assets {
     /// The bytes of the asset `path`.
     fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
-        match OWN.iter().find(|(name, _)| *name == path) {
-            Some((_, picture)) => Ok(Some(Cow::Borrowed(picture.as_bytes()))),
+        if let Some((_, picture)) = OWN.iter().find(|(name, _)| *name == path) {
+            return Ok(Some(Cow::Borrowed(picture.as_bytes())));
+        }
+        match Extra.load(path)? {
+            Some(picture) => Ok(Some(picture)),
             None => gpui_kit::assets::Assets.load(path),
         }
     }
@@ -48,6 +66,7 @@ impl AssetSource for Assets {
     /// The assets whose names start with `path`.
     fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
         let mut names = gpui_kit::assets::Assets.list(path)?;
+        names.extend(Extra.list(path)?);
         let own = OWN.iter().filter(|(name, _)| name.starts_with(path));
         names.extend(own.map(|(name, _)| SharedString::from(*name)));
         Ok(names)

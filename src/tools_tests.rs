@@ -134,7 +134,7 @@ fn the_menus_hold_the_code_tools_with_their_keys(cx: &mut TestAppContext) {
         ("Edit", "Format This File"),
         ("Edit", "Parameter Hint"),
         ("Search", "Find All Uses"),
-        ("View", "SUBs"),
+        ("View", "Outline"),
     ] {
         fixture.open_menu(cx, menu);
         let items = fixture.menu_items(cx);
@@ -187,9 +187,9 @@ fn a_new_sub_appears_after_the_parse(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_list_asks_for_nothing_while_the_files_are_shown(cx: &mut TestAppContext) {
+fn the_list_asks_for_nothing_while_the_outline_is_closed(cx: &mut TestAppContext) {
     let (fixture, server) = open_game(cx);
-    assert_eq!(fixture.label(cx, "left-panel"), "Files");
+    assert!(!shown(&fixture, cx, "outline"));
     parsed(cx, &server, &fixture.scratch.0.join("game.bas"));
     assert!(server.sent("workspace/symbol").is_empty());
 }
@@ -247,7 +247,8 @@ fn all_uses_are_listed_and_a_click_goes_to_one(cx: &mut TestAppContext) {
     let sent = server.sent("textDocument/references").pop().unwrap();
     assert_eq!(sent["position"], json!({ "line": 2, "character": 5 }));
     assert_eq!(sent["context"]["includeDeclaration"], true);
-    let title = fixture.text_in(cx, "bottom-panel");
+    assert_eq!(fixture.label(cx, "left-panel"), "Search");
+    let title = fixture.label(cx, "find-title");
     assert!(title.contains("greet: 3 uses in 2 files"), "{title}");
     let lines = [0usize, 1, 2].map(|ix| {
         fixture.with(cx, |window, _| {
@@ -274,7 +275,7 @@ fn no_uses_open_no_panel(cx: &mut TestAppContext) {
     go_to(&fixture, cx, 4, 2);
     fixture.press(cx, "shift-f12");
     assert!(status(&fixture, cx).contains("No uses of PRINT were found"));
-    assert!(!shown(&fixture, cx, "bottom-panel"));
+    assert_eq!(fixture.label(cx, "left-panel"), "Files");
 }
 
 #[gpui_kit::test]
@@ -314,7 +315,7 @@ fn uses_of_a_text_changed_meanwhile_are_not_listed(cx: &mut TestAppContext) {
     fixture.type_first(cx, "' new\n");
     server.release(uses(&fixture));
     cx.run_until_parked();
-    assert!(!shown(&fixture, cx, "bottom-panel"));
+    assert_eq!(fixture.label(cx, "left-panel"), "Files");
     let status = status(&fixture, cx);
     assert!(status.contains("changed meanwhile"), "{status}");
 }

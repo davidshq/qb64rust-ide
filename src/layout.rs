@@ -6,6 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::diff::Diff;
 use gpui_kit::component::input::{Editor, Escape, GoToDefinition, Input, Redo, Textarea, ToggleCodeActions, Undo};
 use gpui_kit::component::label::Label;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme, Disableable as _, Selectable as _, Sizable, h_flex, v_flex};
@@ -14,13 +15,14 @@ use gpui_kit::*;
 
 use super::debugging::Doing;
 use super::saving::Row;
-use super::tools::SubRow;
+use super::side::picture;
+use super::tools::count;
 use super::{BottomTab, Goal, Ide, LeftTab, Panel, RightTab, Status, message_label};
 use crate::compiler::Severity;
 use crate::menus::{
     ARGUMENTS_CONTEXT, CloseArguments, CloseGoToLine, ClosePanel, CloseRename, GO_TO_LINE_CONTEXT, GoBack, GoForward,
-    NewProgram, OpenProgram, PANEL_CONTEXT, PauseProgram, RENAME_CONTEXT, RunProgram, SNIPPET_CONTEXT, SaveProgram,
-    ShowHelp, StepInto, StepOut, StepOver, StopProgram,
+    GoToLine, NewProgram, OpenProgram, PANEL_CONTEXT, PauseProgram, RENAME_CONTEXT, RunProgram, SNIPPET_CONTEXT,
+    SaveProgram, ShowHelp, StepInto, StepOut, StepOver, StopProgram, ToggleToolbar,
 };
 
 /// The sizes a panel opens at the first time.
@@ -29,17 +31,49 @@ const RIGHT_WIDTH: f32 = 420.;
 const BOTTOM_HEIGHT: f32 = 200.;
 
 impl Ide {
-    /// The toolbar: the commands, which are others while the debugger has stopped the program, and the program's name.
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The buttons that run the program, which are others while the debugger has stopped it. They are in the toolbar, or
+    /// small at the right of the tabs while that is hidden. What Run builds is then in its tooltip.
+    fn run_buttons(&self, cx: &mut Context<Self>) -> Vec<Button> {
         let building = self.building;
-        let stopped = self.shows_stop();
-        let run = Button::new("run")
-            .primary()
-            .label("Run  F5")
-            .loading(building)
-            .disabled(building || self.setup.compiler.is_none())
-            .on_click(cx.listener(|this, _, window, cx| this.run_program(&RunProgram, window, cx)));
-        let go_on = [
+        let small = !self.settings.toolbar;
+        let mut buttons = Vec::new();
+        if self.shows_stop() {
+            buttons.extend(self.stop_buttons(cx));
+        } else {
+            let target = self.program_and_arguments().filter(|_| small);
+            buttons.push(
+                Button::new("run")
+                    .primary()
+                    .label("Run  F5")
+                    .loading(building)
+                    .disabled(building || self.setup.compiler.is_none())
+                    .when_some(target, |run, target| run.tooltip(target))
+                    .on_click(cx.listener(|this, _, window, cx| this.run_program(&RunProgram, window, cx))),
+            );
+            if self.doing() == Some(Doing::Running) {
+                buttons.push(
+                    Button::new("pause")
+                        .label("Pause")
+                        .tooltip("Stop the program at the line it is at")
+                        .on_click(cx.listener(|this, _, window, cx| this.pause(&PauseProgram, window, cx))),
+                );
+            }
+        }
+        if !self.programs.is_empty() {
+            buttons.push(
+                Button::new("stop")
+                    .label("Stop")
+                    .tooltip("End the program (Shift+F5)")
+                    .on_click(cx.listener(|this, _, window, cx| this.stop_program(&StopProgram, window, cx))),
+            );
+        }
+        let size = |button: Button| if small { button.xsmall() } else { button };
+        buttons.into_iter().map(size).collect()
+    }
+
+    /// The buttons for a stopped program.
+    fn stop_buttons(&self, cx: &mut Context<Self>) -> [Button; 4] {
+        [
             Button::new("continue")
                 .primary()
                 .label("Continue  F5")
@@ -58,30 +92,22 @@ impl Ide {
                 .tooltip("Run until this SUB or FUNCTION returns (Shift+F11)")
                 .disabled(!self.can_step_out())
                 .on_click(cx.listener(|this, _, window, cx| this.step_out(&StepOut, window, cx))),
-        ];
+        ]
+    }
+
+    /// The toolbar: the commands and the program's name. A right-click offers to hide it.
+    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let stopped = self.shows_stop();
+        let ide = cx.weak_entity();
         h_flex()
+            .id("toolbar")
+            .test_support()
             .gap_2()
             .px_3()
             .py_2()
             .border_b_1()
             .border_color(cx.theme().border)
-            .map(|bar| if stopped { bar.children(go_on) } else { bar.child(run) })
-            .when(!stopped && self.doing() == Some(Doing::Running), |bar| {
-                bar.child(
-                    Button::new("pause")
-                        .label("Pause")
-                        .tooltip("Stop the program at the line it is at")
-                        .on_click(cx.listener(|this, _, window, cx| this.pause(&PauseProgram, window, cx))),
-                )
-            })
-            .when(!self.programs.is_empty(), |bar| {
-                bar.child(
-                    Button::new("stop")
-                        .label("Stop")
-                        .tooltip("End the program (Shift+F5)")
-                        .on_click(cx.listener(|this, _, window, cx| this.stop_program(&StopProgram, window, cx))),
-                )
-            })
+            .children(self.run_buttons(cx))
             .when_some(self.run_target().filter(|_| !stopped), |bar, program| {
                 bar.child(
                     div()
@@ -125,9 +151,16 @@ impl Ide {
                     .aria_label(self.program_name())
                     .child(Label::new(self.program_name()).text_color(cx.theme().muted_foreground)),
             )
+            .context_menu(move |menu, _, _| {
+                let ide = ide.clone();
+                menu.item(PopupMenuItem::new("Hide the Toolbar").on_click(move |_, window, cx| {
+                    let _ = ide.update(cx, |ide, cx| ide.toggle_toolbar(&ToggleToolbar, window, cx));
+                }))
+            })
     }
 
-    /// A panel's frame: its header with a ✕ that closes it, and its body. Esc closes it while it has the keys.
+    /// The frame of the right or the bottom panel: its header with a ✕ that closes it, and its body. Esc closes it while
+    /// it has the keys.
     /// `label` names what it shows, for a screen reader and for the window's tests.
     fn render_panel(
         &self,
@@ -137,10 +170,10 @@ impl Ide {
         body: impl IntoElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (id, close_id, focus) = match panel {
-            Panel::Left => ("left-panel", "close-left", &self.left_focus),
-            Panel::Right => ("help-panel", "close-help", &self.right_focus),
-            Panel::Bottom => ("bottom-panel", "close-bottom", &self.bottom_focus),
+        let (id, close_id, focus) = if panel == Panel::Bottom {
+            ("bottom-panel", "close-bottom", &self.bottom_focus)
+        } else {
+            ("help-panel", "close-help", &self.right_focus)
         };
         v_flex()
             .id(id)
@@ -307,37 +340,52 @@ impl Ide {
             .into_any_element()
     }
 
-    /// The row of tabs, while two or more files are open.
-    fn render_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.tabs.len() < 2 {
-            return None;
-        }
+    /// The row of tabs, with the buttons to run at its right while the toolbar is hidden.
+    fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tabs = self.tabs.iter().zip(self.tab_titles()).map(|(tab, title)| {
             let id = tab.id;
             let (label, says) = if tab.changed() {
                 (format!("● {title}"), format!("{title}, unsaved"))
+            } else if tab.looked {
+                (title.clone(), format!("{title}, only looked at"))
             } else {
                 (title.clone(), title)
             };
-            Tab::new().label(label).aria_label(says).suffix(
-                Button::new(("close-tab", id))
-                    .ghost()
-                    .xsmall()
-                    .label("✕")
-                    .tooltip("Close")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.close_tab(id, window, cx);
-                    })),
-            )
+            let shown = Tab::new().aria_label(says);
+            let shown = if tab.looked {
+                shown.child(Label::new(label).italic())
+            } else {
+                shown.label(label)
+            };
+            shown
+                // The library's tab keeps the click from what comes after it.
+                .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    if event.button == MouseButton::Left && event.click_count > 1 {
+                        this.keep_tab(id, cx);
+                    }
+                }))
+                .suffix(
+                    Button::new(("close-tab", id))
+                        .ghost()
+                        .xsmall()
+                        .label("✕")
+                        .tooltip("Close")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.close_tab(id, window, cx);
+                        })),
+                )
         });
         let bar = TabBar::new("file-tabs")
             .small()
             .track_scroll(&self.tab_scroll)
             .selected_index(self.front)
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.go_to_tab(*ix, window, cx)))
-            .children(tabs);
-        Some(div().id("tab-row").test_support().child(bar).into_any_element())
+            .children(tabs)
+            .when(!self.settings.toolbar, |bar| {
+                bar.suffix(h_flex().px_2().gap_1().children(self.run_buttons(cx)))
+            });
+        div().id("tab-row").test_support().child(bar)
     }
 
     /// The question above the code when the file in front was changed here and by another program.
@@ -462,98 +510,9 @@ impl Ide {
         let body = match self.bottom_tab {
             BottomTab::Problems => self.render_problems(cx).into_any_element(),
             BottomTab::Output => self.render_output(cx),
-            BottomTab::FindResults => self.render_find(cx),
         };
         let label = SharedString::from(self.bottom_tab.name());
         self.render_panel(Panel::Bottom, label, tabs, body, cx)
-    }
-
-    /// The left panel: its tabs, and the chosen tab's list.
-    fn render_left(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.left_open {
-            return div().into_any_element();
-        }
-        // The call stack is the last tab, and is there from the first stop of a program on.
-        let shown = LeftTab::ALL.len() - usize::from(self.before_stop.is_none());
-        let tabs = &LeftTab::ALL[..shown];
-        let bar = TabBar::new("left-tabs")
-            .small()
-            .selected_index(tabs.iter().position(|tab| *tab == self.left_tab).unwrap_or(0))
-            .on_click(cx.listener(|this, ix: &usize, _, cx| this.open_left(LeftTab::ALL[*ix], cx)))
-            .children(tabs.iter().map(|tab| Tab::new().label(tab.name())));
-        let body = match self.left_tab {
-            LeftTab::Files => self.render_files(cx),
-            LeftTab::Subs => self.render_subs(cx),
-            LeftTab::Breakpoints => self.render_breakpoints(cx),
-            LeftTab::CallStack => self.render_call_stack(cx),
-        };
-        let label = SharedString::from(self.left_tab.name());
-        self.render_panel(Panel::Left, label, bar, body, cx)
-    }
-
-    /// The SUBs list, under a box to find one by typing.
-    fn render_subs(&self, cx: &mut Context<Self>) -> AnyElement {
-        let rows = self.sub_rows(cx);
-        let list = if rows.is_empty() {
-            let why = if self.client.is_none() {
-                "The list comes from the language server, which is not running."
-            } else if self.subs.is_empty() {
-                "No SUB or FUNCTION."
-            } else {
-                "No name contains this."
-            };
-            Label::new(why)
-                .p_2()
-                .text_color(cx.theme().muted_foreground)
-                .into_any_element()
-        } else {
-            // Only the rows in view are drawn: a large program has hundreds.
-            uniform_list(
-                "subs",
-                rows.len(),
-                cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
-                    range
-                        .filter_map(|ix| Some((ix, rows.get(ix)?)))
-                        .map(|(ix, row)| match row {
-                            SubRow::File(name) => div()
-                                .id(("sub-file", ix))
-                                .test_support()
-                                .aria_label(name.clone())
-                                .px_2()
-                                .py_0p5()
-                                .child(
-                                    Label::new(name.clone())
-                                        .text_sm()
-                                        .text_color(cx.theme().muted_foreground),
-                                )
-                                .into_any_element(),
-                            SubRow::Sub(sub) => {
-                                let place = (sub.path.clone(), (sub.line, sub.column));
-                                h_flex()
-                                    .pl_3()
-                                    .child(
-                                        Button::new(("sub", ix))
-                                            .ghost()
-                                            .small()
-                                            .label(sub.label.clone())
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.go_to_found(place.0.clone(), place.1, window, cx);
-                                            })),
-                                    )
-                                    .into_any_element()
-                            }
-                        })
-                        .collect()
-                }),
-            )
-            .size_full()
-            .into_any_element()
-        };
-        v_flex()
-            .size_full()
-            .child(div().p_1().child(Input::new(&self.sub_filter).small()))
-            .child(div().flex_1().min_h_0().child(list))
-            .into_any_element()
     }
 
     /// The question for a new name, above the code, with the server's reason when it refused one.
@@ -711,7 +670,8 @@ impl Ide {
         }
     }
 
-    /// The one status line: "OK", the first error, or what is happening.
+    /// The status line: Git's branch, how many errors there are, what is to be said, such as the first error or what is
+    /// happening, where the cursor is, and the encoding.
     fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (text, color) = match &self.status {
             Status::Ready => (String::new(), cx.theme().muted_foreground),
@@ -736,12 +696,44 @@ impl Ide {
             Status::Problem(line) => (line.clone(), cx.theme().danger),
         };
         let encoding = self.encoding().name();
+        let muted = cx.theme().muted_foreground;
+        let branch = self.files.branch().map(|branch| {
+            h_flex()
+                .id("branch")
+                .test_support()
+                .aria_label(branch.clone())
+                .max_w(px(200.))
+                .gap_1()
+                .child(picture("git-branch").xsmall().text_color(muted))
+                .child(Label::new(branch).truncate().text_sm().text_color(muted))
+        });
+        let (errors, warnings) = self.problems.counts();
+        let position = self.tab().editor.read(cx).cursor_position();
+        let place = format!("Ln {}, Col {}", position.line + 1, position.character + 1);
+        let counted = |icon: &'static str, n: usize, color: Hsla| {
+            let color = if n > 0 { color } else { muted };
+            h_flex()
+                .gap_1()
+                .child(picture(icon).xsmall().text_color(color))
+                .child(Label::new(n.to_string()).text_sm().text_color(color))
+        };
         h_flex()
             .px_3()
             .py_1()
             .gap_3()
             .border_t_1()
             .border_color(cx.theme().border)
+            .children(branch)
+            .child(
+                Button::new("problem-count")
+                    .ghost()
+                    .xsmall()
+                    .accessibility_label(format!("{}, {}", count(errors, "error"), count(warnings, "warning")))
+                    .tooltip("Go to the first error")
+                    .child(counted("circle-x", errors, cx.theme().danger))
+                    .child(counted("triangle-alert", warnings, cx.theme().warning))
+                    .on_click(cx.listener(|this, _, window, cx| this.go_to_first_error(window, cx))),
+            )
             .child(
                 div()
                     .id("status")
@@ -749,14 +741,23 @@ impl Ide {
                     .aria_label(text.clone())
                     .flex_1()
                     .min_w_0()
-                    .child(Label::new(text).text_color(color)),
+                    .child(Label::new(text).text_sm().text_color(color)),
+            )
+            .child(
+                Button::new("cursor-place")
+                    .ghost()
+                    .xsmall()
+                    .accessibility_label(place.clone())
+                    .child(Label::new(place).text_sm().text_color(muted))
+                    .tooltip_with_action("Go to a line", &GoToLine, None)
+                    .on_click(cx.listener(|this, _, window, cx| this.ask_line(&GoToLine, window, cx))),
             )
             .child(
                 div()
                     .id("encoding")
                     .test_support()
                     .aria_label(encoding)
-                    .child(Label::new(encoding).text_color(cx.theme().muted_foreground)),
+                    .child(Label::new(encoding).text_sm().text_color(muted)),
             )
     }
 }
@@ -772,8 +773,8 @@ impl Render for Ide {
             handle.focus(window, cx);
         }
         self.fill_margin();
-        self.refresh_files(cx);
-        if self.left_open && self.left_tab == LeftTab::Breakpoints {
+        self.refresh_files(window, cx);
+        if self.left_open && self.left_tab == LeftTab::Debug {
             self.read_closed_files();
         }
         let editor = Editor::new(&self.tab().editor)
@@ -783,7 +784,8 @@ impl Render for Ide {
             .text_size(cx.theme().mono_font_size);
         let code = v_flex()
             .size_full()
-            .children(self.render_tabs(cx))
+            .child(self.render_tabs(cx))
+            .child(self.render_path(cx))
             .children(self.render_conflict(cx))
             .children(self.render_line_question(cx))
             .children(self.render_rename(cx))
@@ -902,10 +904,12 @@ impl Render for Ide {
             .on_action(cx.listener(Self::convert_to_cp437))
             .on_action(cx.listener(Self::show_subs))
             .on_action(cx.listener(Self::show_files))
+            .on_action(cx.listener(Self::find_file))
             .on_action(cx.listener(Self::open_folder))
             .on_action(cx.listener(Self::close_folder))
-            .on_action(cx.listener(Self::show_breakpoints))
-            .on_action(cx.listener(Self::show_call_stack))
+            .on_action(cx.listener(Self::show_debug))
+            .on_action(cx.listener(Self::show_search))
+            .on_action(cx.listener(Self::toggle_toolbar))
             .on_action(cx.listener(Self::show_variables))
             .on_action(cx.listener(Self::show_watch))
             .on_action(cx.listener(Self::watch_name))
@@ -933,8 +937,15 @@ impl Render for Ide {
                     .border_color(cx.theme().border)
                     .child(self.menu_bar.clone()),
             )
-            .child(self.render_toolbar(cx))
-            .child(div().flex_1().min_h_0().child(columns))
+            .when(self.settings.toolbar, |window| window.child(self.render_toolbar(cx)))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_stretch()
+                    .child(self.render_icons(cx))
+                    .child(div().flex_1().min_w_0().child(columns)),
+            )
             .child(self.render_status(cx))
     }
 }

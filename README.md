@@ -14,7 +14,8 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 
 - **Edit** programs, with line numbers, folding, and colors for each kind of word. The colors come from QB64Rust's
   language server and need `qb64rust` 0.11.0 or later; without it the code is plain. Each open
-  file has a tab, shown when there are two or more. Ctrl+Tab and Ctrl+Shift+Tab go through them, Ctrl+W
+  file has a tab. The path above the code names its folders and the SUB the cursor is in. Ctrl+Tab and
+  Ctrl+Shift+Tab go through the tabs, Ctrl+W
   closes one, and Ctrl+Shift+T opens the last closed one again.
 - **Nothing typed is lost.** Closing the IDE asks nothing: the next start brings back the open files, their
   cursors and every unsaved change, programs never saved among them. Unsaved text is written a second after
@@ -31,7 +32,8 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   converts it. A new program is UTF-8: at its first character above 127 the IDE adds `$STRINGS:UTF8`, or
   `'$ENCODING:UTF8` in a `.bi` or `.bm` file.
 - **Errors as you type**, underlined, from QB64Rust's own language server (`qb64rust lsp`). The status line at
-  the bottom says "OK" or shows the first error.
+  the bottom says "OK" or shows the first error. It also counts the errors and warnings of all files of the open programs,
+  and a click on the numbers goes to the first error.
 - **Completion, hover and go to definition**, from the same server. A definition in another file opens it.
 - **The parameter hint**: the form of the SUB, FUNCTION or statement being typed, above its line, with the current
   argument in bold. Ctrl+Shift+Space shows it at any time, and Esc closes it.
@@ -46,19 +48,28 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
 - **Expand Selection** (Shift+Alt+Right) selects the word, the expression, the statement and the block around the
   cursor, one step at each press. **Shrink Selection** (Shift+Alt+Left) takes a step back. They need `qb64rust`
   0.11.0 or later.
-- **The Files panel** (Ctrl+Shift+E) shows the folder of the program in front as a tree, and a click opens a file. It is
-  open at the start, unless you closed it. File, Open Folder shows another folder until Close Folder. A right-click on a
-  row shows it in the Explorer.
+- **The Files view** (Ctrl+Shift+E) shows the folder of the program in front as a tree. It is open at the start, unless you
+  closed it. File, Open Folder shows another folder until Close Folder.
+  - A click shows a file in a tab that the next click uses again; its name is slanted. A double-click or a change to the text
+    makes the tab stay.
+  - The box above the tree (Ctrl+P) finds a file by parts of its name and its folders.
+  - A red name and a number are errors. M is a file changed since the last Git commit, U one that Git does not know, and gray
+    one that `.gitignore` names. A folder shows a dot for what is inside it. ▷ is the program that Run starts.
+- **Changing files in the tree**: New File, New Folder, Rename (F2), Cut, Copy, Paste and Delete, in the menu of a right-click
+  and on their usual keys. Dragging moves a file, after a question. Delete puts it in the Recycle Bin. Open tabs, unsaved
+  changes, breakpoints and the history go along with a renamed file.
+- **After a rename or a move the IDE offers to change the `$INCLUDE` lines** that name the file, in every program of the
+  folder. This needs a `qb64rust` newer than 0.11.0. An `IMPORT` of a renamed module is not changed; the status line says so.
 - **Find in Files** (Ctrl+Shift+F) looks for a text in that folder and in the open files, with their unsaved changes.
-  Match Case and Whole Word narrow it. A click on a line of the Find Results tab goes there. A right-click on a folder in
-  the Files panel searches that folder alone. Left out are hidden files, files that are not text or are over 4 MB, and what
+  Match Case and Whole Word narrow it. A click on a line of the results goes there. A right-click on a folder in
+  the tree searches that folder alone. Left out are hidden files, files that are not text or are over 4 MB, and what
   a `.gitignore` names.
-- **Replace** in the same tab changes every match in the list, or none when a file is not as it was searched. The changed
+- **Replace** in the same view changes every match in the list, or none when a file is not as it was searched. The changed
   files stay open and unsaved, and one Undo in each takes it back.
 - **Files that are not BASIC**, such as `qb64rust.toml` or a `README.md`, open as plain text.
 - **Moving around**, in the Search menu: Find, Replace, Find All Uses (Shift+F12), Go to Line (Ctrl+G), and Go Back
-  and Go Forward (Alt+Left and Alt+Right) through the places jumped from. View, SUBs (Ctrl+Shift+O) lists every SUB
-  and FUNCTION of the open programs, with a box to find one by typing.
+  and Go Forward (Alt+Left and Alt+Right) through the places jumped from. The Outline (Ctrl+Shift+O), below the tree of
+  files, lists every SUB and FUNCTION of the open programs, with a box to find one by typing.
 - **A menu bar** with every command and its key: File, Edit, Search, View, Run, Debug and Help.
 - **Run** (F5 or the button): saves the program's changed files, builds it with `qb64rust`, and starts
   it with the debugger. Ctrl+F5 starts it without. A program that nothing stops looks the same either way. With an
@@ -69,11 +80,12 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   happens, with Pause, or at its first line when F10 or F11 starts it.
   - From a stop: F5 goes on, F10 steps over, F11 steps into a SUB, Shift+F11 steps out of it, Ctrl+F10 runs to the cursor,
     and Shift+F5 ends the program.
-  - Call Stack, on the left, lists the SUBs that called each other. A click on one shows its line and its variables.
+  - Run and Debug (Ctrl+Shift+D), on the left, holds the call stack and the breakpoints. The call stack
+    lists the SUBs that called each other. A click on one shows its line and its variables.
   - Variables, on the right, shows what each variable holds, with what changed since the last stop in color. Arrays and
     TYPEs open. A double-click changes a number or a string. Watch keeps the names you choose, for each program. The mouse
     on a name in the code shows its value.
-  - Breakpoints stay with their lines while you type, and come back after a restart. View, Breakpoints lists them.
+  - Breakpoints stay with their lines while you type, and come back after a restart.
   - A program with `ON ERROR` stops at each error, also at those it handles. Continue goes on into the handler. Stop Where
     an Error Happens, in the Debug menu, turns these stops off for that program.
   - A stopped program does not draw its window. If another window covers it, what it showed comes back when it goes on.
@@ -100,11 +112,11 @@ like, its whole feature list and the order it is built in: `docs/studies/01-the-
   it in my program.
 - **Colors and text size**: as Windows, light, dark or classic blue. Ctrl+= and Ctrl+- make the text larger and
   smaller. Both are in **Settings** (File menu, Ctrl+,), with everything else that can be set.
-- **Panels**: Files, SUBs and Breakpoints on the left, Help, History and Settings on the right, Problems, Output and Find Results
-  at the bottom. The debugger adds Call Stack, Variables and Watch from a program's first stop to its end. Each opens when
-  it has something
-  to show or is chosen in a menu, closes with its ✕ or with Esc, and keeps the size it was given, also after a
-  restart. The window opens where it was, and always fits its screen.
+- **Panels**: the icons at the left edge choose Files, Search, or Run and Debug, and a second click on one closes it. Help,
+  History and Settings are on the right, Problems and Output at the bottom. The debugger adds Variables and Watch from a
+  program's first stop to its end. Each opens when it has something to show or is chosen in a menu, closes with Esc, and
+  keeps the size it was given, also after a restart. The window opens where it was, and always fits its screen.
+- **The toolbar can be hidden** (View, Toolbar). Run and the debugger's buttons then stand at the right of the tabs.
 - **Files named on the command line** are opened beside those of the last session. When an IDE runs already, it opens
   them and comes to the front.
 - **New** (Ctrl+N), **Open** (Ctrl+O), **Open Recent**, **Save** (Ctrl+S), **Save As**, **Save All** and
@@ -172,9 +184,10 @@ Settings in the File menu (Ctrl+,) shows every setting, and a change there holds
 
 ```json
 {
-  "look": { "colors": "system", "text_size": 13 },
+  "look": { "colors": "system", "text_size": 13, "toolbar": true },
   "history": { "every_version_days": 30, "days": 365, "versions": null, "megabytes": 250 },
-  "typing": { "tidy_lines": false }
+  "typing": { "tidy_lines": false },
+  "files": { "include_lines": "ask" }
 }
 ```
 
@@ -182,11 +195,13 @@ Settings in the File menu (Ctrl+,) shows every setting, and a change there holds
 |---|---|
 | `colors` | `system` (light or dark, as Windows is), `light`, `dark` or `blue` |
 | `text_size` | The size of the code, the output and the help, from 8 to 48 |
+| `toolbar` | `false`: the toolbar is hidden |
 | `every_version_days` | Every version of a file's last days is kept, this many days |
 | `days` | After them the last version of each day is kept, up to this many days in all. 0 in this one and the one above turns the history off |
 | `versions` | The most versions of a file. `null`: no limit |
 | `megabytes` | The most space for the versions of a file, compressed |
 | `tidy_lines` | `true`: each line you typed in is laid out as Format This File does, once the cursor has left it and the program has no syntax error |
+| `include_lines` | `ask`: after a rename or a move the IDE asks whether to change the `$INCLUDE` lines that name the file. `always`: it changes them |
 
 Only days on which the file was saved count, so an old project keeps its history. The file is read when the IDE
 starts. A value that is not understood counts as its default, or as no limit for `versions`, and the status line
@@ -198,6 +213,10 @@ names it.
   programs with a window wait in `_LIMIT` nearly all the time. A breakpoint in their loop, which can be set while they run,
   does stop them at its line. The cause is in the debug adapter of QB64Rust 0.11.0 (`qb64rust dap`); its next release
   shows the line.
+- Opening a folder that holds a Git repository runs `git status` there, if Git is installed. That repository's own settings
+  can make Git start a program. So open a downloaded folder that came with a `.git` only if you trust where it came from. The
+  IDE does not ask.
+- Changing files in the tree has no undo. A rename is undone by a rename, and a deletion from the Recycle Bin.
 - An Immediate tab, for a statement or an expression typed at a stopped program. Watch takes names only.
 - The examples on the help's pages have no colors.
 - The first build's toolchain download. If the C++ toolchain is missing, the build's error says so; run
@@ -217,15 +236,19 @@ and search, the contrast of the colors, the settings file and the choice of comp
 The window has tests of its own in `src/window_tests.rs`, `src/files_tests.rs`, `src/tools_tests.rs`,
 `src/typing_tests.rs`, `src/running_tests.rs`, `src/help_tests.rs`, `src/settings_tests.rs`, `src/opening_tests.rs`,
 `src/installation_tests.rs`, `src/breakpoints_tests.rs`, `src/debugging_tests.rs`, `src/plain_text_tests.rs`,
-`src/files_panel_tests.rs` and `src/find_files_tests.rs`.
+`src/files_panel_tests.rs`, `src/find_files_tests.rs`, `src/window_layout_tests.rs`, `src/files_marks_tests.rs` and
+`src/files_changing_tests.rs`.
 They open the real window headless, through gpui-kit's test support, and drive it with clicks and keys: the first file holds the menus, the
 panels, Esc, Save, Save As, Open, Problems and Output; the second holds tabs, the session across a restart, changes
-on disk, the history and encodings; the third holds the SUBs list, rename, all uses, quick fixes, format and the
+on disk, the history and encodings; the third holds the Outline, rename, all uses, quick fixes, format and the
 parameter hint; the fourth holds the help while typing; the fifth holds the Run menu, console programs and the scratch program;
 the sixth holds the help and its examples; the seventh holds the settings, the look and expanding the selection; the eighth holds files handed over by Windows;
 the ninth holds About, the check of the installation and the new version; the tenth holds the breakpoints; the eleventh
 holds the stops, the steps, the call stack and the values; the twelfth holds files that are not BASIC; the thirteenth
-holds the Files panel; the fourteenth holds Find in Files and Replace.
+holds the Files view; the fourteenth holds Find in Files and Replace; the fifteenth holds the icons, the toolbar, the path
+above the code and the status line; the sixteenth holds Find a File and the marks in the tree; the last holds making,
+renaming, moving and deleting files, and the offer to change the lines that include them. Deletions go to a stand-in, never
+to the real Recycle Bin.
 They need no `qb64rust` and open no file dialog: the window is given a setup
 with no compiler, dialogs that answer at once and stand-ins for the language server and the debugger (`src/setup.rs`). `src/library_tests.rs` checks that gpui-kit's menu
 bar and tab bar still work headless.

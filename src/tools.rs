@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::find_files::{Results, Row};
 use super::tabs::read_as;
-use super::{BottomTab, Ide, LeftTab, Status, no_compiler};
+use super::{Ide, LeftTab, Panel, Status, no_compiler};
 use crate::edits::{self, Applied};
 use crate::files::{Declared, OnDisk, Unopened, assumed, choose_encoding, decode, name_of, read_to_open, same_path};
 use crate::lsp_client::path_of;
@@ -51,8 +51,10 @@ pub enum SubRow {
 pub struct ClosedFile {
     /// The file.
     pub path: PathBuf,
-    file: OnDisk,
-    declared: Option<Declared>,
+    /// What it held when it was read.
+    pub file: OnDisk,
+    /// How its encoding is declared.
+    pub declared: Option<Declared>,
 }
 
 impl ClosedFile {
@@ -143,13 +145,13 @@ fn argument_in(form: &str, label: &ParameterLabel) -> Option<Range<usize>> {
 }
 
 /// The files that an edit of the server changes.
-type Changes = Vec<(PathBuf, Vec<TextEdit>)>;
+pub type Changes = Vec<(PathBuf, Vec<TextEdit>)>;
 
 /// The text of each open file when the server was asked.
-type Texts = Vec<(u64, SharedString)>;
+pub type Texts = Vec<(u64, SharedString)>;
 
 /// Reads a `WorkspaceEdit`, whose files the server gives in no order.
-fn changes_of(edit: &Value) -> Result<Changes, String> {
+pub fn changes_of(edit: &Value) -> Result<Changes, String> {
     let files = edit.get("changes").and_then(Value::as_object);
     let mut changes = Vec::new();
     for (uri, edits) in files.into_iter().flatten() {
@@ -228,7 +230,7 @@ impl Ide {
     }
 
     /// Says what a command did, with what the server said about it.
-    fn say_done(&mut self, done: String, cx: &mut Context<Self>) {
+    pub(super) fn say_done(&mut self, done: String, cx: &mut Context<Self>) {
         let line = match self.server_said.take() {
             Some(more) => format!("{done}. {more}"),
             None => done,
@@ -238,11 +240,15 @@ impl Ide {
 
     // The SUBs list.
 
-    /// Ctrl+Shift+O: opens the SUBs list, with the keys in its box.
+    /// Ctrl+Shift+O: opens the Outline below the tree, which is the SUBs list, with the keys in its box.
     pub(super) fn show_subs(&mut self, _: &ShowSubs, window: &mut Window, cx: &mut Context<Self>) {
-        self.left_open = true;
-        self.left_tab = LeftTab::Subs;
-        self.ask_subs_now(cx);
+        self.outline_open = true;
+        if !self.is_open(Panel::Left) || self.left_tab != LeftTab::Files {
+            self.open_left(LeftTab::Files, cx);
+        } else {
+            self.ask_subs_now(cx);
+        }
+        self.keep_soon(cx);
         self.sub_filter.update(cx, |state, cx| state.set_value("", window, cx));
         self.give_keys(self.sub_filter.focus_handle(cx), window, cx);
         cx.notify();
@@ -260,7 +266,7 @@ impl Ide {
 
     /// Asks the server for the SUBs after a pause, in place of a question that waits. A failed answer leaves the list.
     fn ask_subs(&mut self, pause: Duration, cx: &mut Context<Self>) {
-        let shown = self.left_open && self.left_tab == LeftTab::Subs;
+        let shown = self.left_open && self.left_tab == LeftTab::Files && self.outline_open;
         let Some(client) = self.client.clone().filter(|_| shown) else {
             return;
         };
@@ -337,7 +343,7 @@ impl Ide {
 
     // All uses.
 
-    /// Shift+F12: lists every use of the name under the cursor in the Find Results tab.
+    /// Shift+F12: lists every use of the name under the cursor in the Search view.
     pub(super) fn find_uses(&mut self, _: &FindUses, window: &mut Window, cx: &mut Context<Self>) {
         let Some(document) = self.asked_document(cx) else {
             return;
@@ -383,8 +389,9 @@ impl Ide {
                 .tab_of(&path)
                 .map_or_else(|| name_of(&path), |ix| self.tabs[ix].name());
             rows.push(Row {
+                name,
                 marks: Vec::new(),
-                label: format!("{name}, line {}: {line}", start.line + 1),
+                text: line.to_string(),
                 path,
                 line: start.line,
                 column: start.character,
@@ -396,7 +403,7 @@ impl Ide {
             rows: Rc::new(rows),
             searched: None,
         });
-        self.show_bottom(BottomTab::FindResults, cx);
+        self.open_left(LeftTab::Search, cx);
     }
 
     /// The text of a file, open or not; empty when it cannot be read.
@@ -420,7 +427,7 @@ impl Ide {
 
     /// Why the server's `changes` cannot be made, if so. It reads plain text from the disk, so its places in such a file
     /// with unsaved changes would be wrong.
-    fn unseen_by_server(&self, changes: &Changes) -> Result<(), String> {
+    pub(super) fn unseen_by_server(&self, changes: &Changes) -> Result<(), String> {
         let mut tabs = changes
             .iter()
             .filter_map(|(path, _)| Some(&self.tabs[self.tab_of(path)?]));

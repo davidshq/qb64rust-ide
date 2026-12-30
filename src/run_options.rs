@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::files::{same_path, write_whole};
+use crate::files::{moved, same_path, write_whole};
 
 /// The most programs whose options are kept; the longest unchanged go first.
 const PROGRAMS: usize = 200;
@@ -90,7 +90,28 @@ impl RunOptions {
         self.named = Self::read(&self.file);
         put(&mut self.named, path, options);
         self.named.truncate(PROGRAMS);
+        self.write()
+    }
+
+    /// Writes those of the saved programs.
+    fn write(&self) -> std::io::Result<()> {
         write_whole(&self.file, serde_json::to_string_pretty(&self.named)?.as_bytes())
+    }
+
+    /// The file or the folder `old` was renamed to `new`: the options of the programs go along.
+    pub fn renamed(&mut self, old: &Path, new: &Path) -> std::io::Result<()> {
+        self.named = Self::read(&self.file);
+        let to = |entry: &Entry| Some((entry.path.clone(), moved(&entry.path, old, new)?));
+        let moves: Vec<(PathBuf, PathBuf)> = self.named.iter().filter_map(to).collect();
+        if moves.is_empty() {
+            return Ok(());
+        }
+        for (from, to) in moves {
+            let options = of(&self.named, &from);
+            put(&mut self.named, &from, Options::default());
+            put(&mut self.named, &to, options);
+        }
+        self.write()
     }
 }
 
@@ -118,6 +139,19 @@ mod tests {
         let again = RunOptions::new(&scratch.0);
         assert_eq!(again.get(Path::new("a.bas"), true), with("1 2"));
         assert_eq!(again.get(Path::new("untitled1.bas"), false), Options::default());
+    }
+
+    #[test]
+    fn options_follow_a_renamed_program() {
+        let scratch = Scratch::new();
+        let mut options = RunOptions::new(&scratch.0);
+        options.set(Path::new("a.bas"), true, with("1")).unwrap();
+        options.set(Path::new("b.bas"), true, with("2")).unwrap();
+        options.renamed(Path::new("a.bas"), Path::new("c.bas")).unwrap();
+        let again = RunOptions::new(&scratch.0);
+        assert_eq!(again.get(Path::new("c.bas"), true), with("1"));
+        assert_eq!(again.get(Path::new("a.bas"), true), Options::default());
+        assert_eq!(again.get(Path::new("b.bas"), true), with("2"));
     }
 
     #[test]

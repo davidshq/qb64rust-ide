@@ -96,7 +96,8 @@ so that a refresh does not take the box away.
 **D15. Every change to a file goes through one module without a window**, `src\file_changes.rs`: check the name, make, rename,
 copy, and say what went where. The window then moves what belongs to each path: the tab and its document on the server,
 breakpoints, run options, the history's folder, the list of recent files, the places of Go Back, and the open folders of the
-tree. One function takes the old and the new path and does all of it, for a file or for each file in a folder.
+tree. One function takes the old and the new path and does all of it, for a file or for each file in a folder. A rename
+never replaces a file: Windows is asked with `MoveFileExW` without its flag to replace, since `std::fs::rename` sets it.
 
 **D16. The Recycle Bin is Windows' own `SHFileOperationW`** with `FOF_ALLOWUNDO` and `FOF_WANTNUKEWARNING`. `windows-sys` is a
 dependency already. With the second flag Windows itself warns before it deletes for good

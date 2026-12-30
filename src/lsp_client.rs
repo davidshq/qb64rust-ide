@@ -290,6 +290,11 @@ pub struct StandIn {
 impl StandIn {
     /// A client whose server is the stand-in, and the stand-in.
     pub fn client() -> (Arc<LspClient>, Arc<Self>) {
+        Self::client_able(Value::Null)
+    }
+
+    /// [`StandIn::client`] with these capabilities.
+    pub fn client_able(capabilities: Value) -> (Arc<LspClient>, Arc<Self>) {
         let (notify, notifications) = smol::channel::unbounded();
         let stand_in = Arc::new(Self {
             answers: Mutex::default(),
@@ -305,7 +310,7 @@ impl StandIn {
             }),
             next_id: AtomicI64::new(1),
             child: Mutex::new(None),
-            capabilities: Value::Null,
+            capabilities,
             token_types: ["keyword", "function", "type", "string", "number", "comment", "macro"]
                 .map(String::from)
                 .to_vec(),

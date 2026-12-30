@@ -3,8 +3,10 @@
     "name": "QB64Rust Light",
     "is_default": false,
     "colors": {
+      "base.cyan": "#00718f",
       "danger.background": "#c81e1e",
-      "success.background": "#157347"
+      "success.background": "#157347",
+      "warning.background": "#895503"
     },
     "highlight": {
       "editor.active_line.background": "#0000000a",

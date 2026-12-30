@@ -14,7 +14,7 @@ use gpui_kit::*;
 
 use super::{Ide, RightTab, Status};
 use crate::look;
-use crate::menus::{LargerText, NormalText, ShowSettings, SmallerText};
+use crate::menus::{LargerText, NormalText, ShowSettings, SmallerText, ToggleToolbar};
 use crate::settings::{Colors, SETTINGS_FILE, Settings, TEXT_SIZES};
 
 /// A number of the history's: its id, what stands after it, and the least it may be.
@@ -112,7 +112,7 @@ impl Ide {
     }
 
     /// [`Ide::set`] for what does not change the look.
-    fn change_settings(&mut self, new: Settings, cx: &mut Context<Self>) {
+    pub(super) fn change_settings(&mut self, new: Settings, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.settings, new);
         self.history.limits = new.history;
         if old != new
@@ -153,6 +153,15 @@ impl Ide {
     /// View, Normal Text Size.
     pub(super) fn normal_text(&mut self, _: &NormalText, window: &mut Window, cx: &mut Context<Self>) {
         self.set_text_size(Settings::default().text_size, window, cx);
+    }
+
+    /// View, Toolbar: hides the toolbar, or shows it again.
+    pub(super) fn toggle_toolbar(&mut self, _: &ToggleToolbar, _: &mut Window, cx: &mut Context<Self>) {
+        let new = Settings {
+            toolbar: !self.settings.toolbar,
+            ..self.settings
+        };
+        self.change_settings(new, cx);
     }
 
     /// Sets the size of the text, inside its limits.
@@ -250,6 +259,13 @@ impl Ide {
                 "Of the code, the output and the help. Menus and buttons follow the system's own scale.",
             ));
 
+        let toolbar = group("Window").child(
+            Switch::new("set-toolbar")
+                .label("Show the toolbar")
+                .checked(settings.toolbar)
+                .on_change(cx.listener(|this, _: &bool, window, cx| this.toggle_toolbar(&ToggleToolbar, window, cx))),
+        );
+
         let typing = group("Typing")
             .child(
                 Switch::new("set-tidy")
@@ -265,6 +281,23 @@ impl Ide {
             )
             .child(note(
                 "Lays a line out as Format This File does, once the cursor has left it.",
+            ));
+
+        let renaming = group("Renaming a file")
+            .child(
+                Switch::new("set-include-lines")
+                    .label("Change the lines that include it without asking")
+                    .checked(settings.include_lines)
+                    .on_change(cx.listener(|this, on: &bool, _, cx| {
+                        let new = Settings {
+                            include_lines: *on,
+                            ..this.settings
+                        };
+                        this.change_settings(new, cx);
+                    })),
+            )
+            .child(note(
+                "They are looked for in the folder that Files shows, and saved with the change.",
             ));
 
         let numbers = NUMBERS.iter().zip(&self.form.numbers).map(|(number, input)| {
@@ -303,7 +336,9 @@ impl Ide {
                     .gap_5()
                     .child(colors)
                     .child(text_size)
+                    .child(toolbar)
                     .child(typing)
+                    .child(renaming)
                     .child(history)
                     .child(
                         h_flex().child(

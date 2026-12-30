@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::files::{Encoding, hash, name_of, path_key, write_whole};
+use crate::files::{Encoding, hash, moved, name_of, path_key, same_path, write_whole};
 use crate::settings::refused;
 
 /// What the history keeps of each file.
@@ -140,6 +140,15 @@ fn day(time: i64) -> i64 {
     i64::from(date.year()) * 366 + i64::from(date.day_of_year())
 }
 
+/// The file in a history's folder that says whose versions these are.
+const NOTE: &str = "file.json";
+
+/// Writes the path of the file into its history's folder.
+fn write_note(folder: &Path, path: &Path) -> std::io::Result<()> {
+    let text = serde_json::json!({ "version": 1, "path": path.to_string_lossy() }).to_string();
+    write_whole(&folder.join(NOTE), text.as_bytes())
+}
+
 /// The histories of all files.
 pub struct History {
     folder: PathBuf,
@@ -200,10 +209,8 @@ impl History {
         // Two saves in one millisecond, or a clock set back, still give a version after the newest.
         let time = newest.map_or(time, |newest| time.max(newest.time + 1));
         let folder = self.folder_of(path);
-        let note = folder.join("file.json");
-        if !note.exists() {
-            let text = serde_json::json!({ "version": 1, "path": path.to_string_lossy() }).to_string();
-            write_whole(&note, text.as_bytes())?;
+        if !folder.join(NOTE).exists() {
+            write_note(&folder, path)?;
         }
         let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         packed.write_all(bytes)?;
@@ -211,6 +218,44 @@ impl History {
         write_whole(&file, &packed.finish()?)?;
         self.thin(path);
         Ok(true)
+    }
+
+    /// The file or the folder `old` was renamed to `new`: the versions go along, of a folder those of every file that was
+    /// in it. All are tried, and the error is that of the first that did not go.
+    pub fn renamed(&self, old: &Path, new: &Path) -> std::io::Result<()> {
+        let Ok(entries) = std::fs::read_dir(&self.folder) else {
+            // No file has a history yet.
+            return Ok(());
+        };
+        let mut done = Ok(());
+        let folders: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        for folder in folders {
+            let note = std::fs::read_to_string(folder.join(NOTE)).unwrap_or_default();
+            let note: Value = serde_json::from_str(&note).unwrap_or_default();
+            let from = note["path"].as_str().map(PathBuf::from);
+            if let Some(from) = from
+                && let Some(to) = moved(&from, old, new)
+            {
+                done = done.and(self.move_versions(&folder, &from, &to));
+            }
+        }
+        done
+    }
+
+    /// Moves the versions in `folder`, which are those of `from`, to `to`. When that path had a file before, whose
+    /// versions are still there, both are kept.
+    fn move_versions(&self, folder: &Path, from: &Path, to: &Path) -> std::io::Result<()> {
+        let there = self.folder_of(to);
+        if same_path(from, to) || !there.exists() {
+            std::fs::rename(folder, &there)?;
+        } else {
+            for version in std::fs::read_dir(folder)? {
+                let name = version?.file_name();
+                std::fs::rename(folder.join(&name), there.join(&name))?;
+            }
+            std::fs::remove_dir(folder)?;
+        }
+        write_note(&there, to)
     }
 
     /// Removes the versions of a file that the limits do not keep. One that cannot be removed stays until next time.
@@ -246,6 +291,34 @@ pub fn patch(old: &str, new: &str) -> String {
 mod tests {
     use super::*;
     use crate::window_tests::Scratch;
+
+    #[test]
+    fn versions_follow_a_renamed_folder() {
+        let scratch = Scratch::new();
+        let history = History::new(&scratch.0, Limits::default());
+        let add = |path: &str, text: &str, time| {
+            let added = history.add(Path::new(path), text.as_bytes(), Encoding::Utf8, time);
+            assert!(added.unwrap());
+        };
+        let texts = |path: &str| -> Vec<String> {
+            let versions = history.versions(Path::new(path));
+            let text = |version: &Version| String::from_utf8(version.read().unwrap()).unwrap();
+            versions.iter().map(text).collect()
+        };
+        add("rules/a.bm", "1", 1_000);
+        add("rules/a.bm", "2", 2_000);
+        add("a.bm", "other", 1_500);
+        history.renamed(Path::new("rules"), Path::new("law")).unwrap();
+        assert_eq!(texts("law/a.bm"), ["2", "1"]);
+        assert!(texts("rules/a.bm").is_empty());
+        // On to a name that had versions of its own, and a change of the letter case.
+        history.renamed(Path::new("law/a.bm"), Path::new("a.bm")).unwrap();
+        assert_eq!(texts("a.bm"), ["2", "other", "1"]);
+        history.renamed(Path::new("a.bm"), Path::new("A.BM")).unwrap();
+        assert_eq!(texts("A.BM").len(), 3);
+        history.renamed(Path::new("A.BM"), Path::new("b.bm")).unwrap();
+        assert_eq!(texts("b.bm").len(), 3);
+    }
 
     /// The indexes of the versions that stay.
     fn kept(limits: Limits, versions: &[(i64, u64)]) -> Vec<usize> {

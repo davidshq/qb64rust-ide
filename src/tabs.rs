@@ -9,11 +9,12 @@ use gpui_kit::component::input::{EditorState, InputEditsEvent, InputEvent, Posit
 use gpui_kit::*;
 
 use super::debug_panels::Margin;
+use super::path_line::Section;
 use super::tools::QuickFixes;
 use super::{FIRST_PROGRAM, Ide, Status};
 use crate::files::{
-    Declared, Format, OnDisk, Stamp, Unopened, assumed, choose_encoding, decode, hash, is_basic, name_of, read_to_open,
-    same_path,
+    Declared, Encoding, Format, OnDisk, Stamp, Unopened, assumed, choose_encoding, decode, hash, is_basic, moved,
+    name_of, read_to_open, same_path,
 };
 use crate::lsp_client::{file_uri, path_of};
 use crate::menus::{CloseTab, NewProgram, NextTab, OpenProgram, OpenRecent, PreviousTab, ReopenTab, ScratchProgram};
@@ -39,6 +40,11 @@ pub struct Jump {
     pub utf_16: bool,
     /// The place left; `None` for a move that Go Back does not know, such as its own.
     pub from: Option<Place>,
+    /// Whether the file is only looked at, with a click in the tree. The keys then stay there, and a file with no tab
+    /// takes the reused one.
+    pub look: bool,
+    /// Whether the file was just made in the tree. It is new, as a program is that File, New made, and so UTF-8.
+    pub made: bool,
 }
 
 impl Jump {
@@ -90,6 +96,8 @@ pub struct Tab {
     pub started: bool,
     /// Whether it is the scratch program, which the IDE saves by itself.
     pub scratch: bool,
+    /// Whether it is the tab that the next click in the tree reuses. It stays once the file is changed, saved or opened.
+    pub looked: bool,
     /// Whether the line that declares UTF-8 was added. It is added once.
     pub declared_line: bool,
     /// The spans the IDE replaced with the server's edits, each with the cursor before: an Undo gives them back
@@ -105,6 +113,10 @@ pub struct Tab {
     pub diagnostics: Vec<lsp_types::Diagnostic>,
     /// The server's errors as you type, as lines for the status line; `None` before its first answer.
     pub errors: Option<Vec<String>>,
+    /// Where its SUBs and FUNCTIONs are, as the server last said.
+    pub sections: Vec<Section>,
+    /// Whether the server has parsed it since it was asked for them.
+    pub sections_stale: bool,
     /// The program that includes the file, as the server found it.
     pub program: Option<PathBuf>,
     /// The changes of the format that Undo can meet.
@@ -267,6 +279,8 @@ impl Ide {
         let moves = cx.observe_in(&editor, window, move |this, _, window, cx| {
             this.hint_follows(id, cx);
             this.cursor_moved(id, window, cx);
+            // The path above the code and the status line say where the cursor is.
+            cx.notify();
         });
         if basic {
             // Also without a server, for the values of a stopped program.
@@ -300,6 +314,7 @@ impl Ide {
             fresh: false,
             started: false,
             scratch,
+            looked: false,
             declared_line: false,
             replaced: Vec::new(),
             typed_line: None,
@@ -307,6 +322,8 @@ impl Ide {
             grown: Vec::new(),
             diagnostics: Vec::new(),
             errors: None,
+            sections: Vec::new(),
+            sections_stale: false,
             program: None,
             steps: Vec::new(),
             unsaved: None,
@@ -333,6 +350,7 @@ impl Ide {
         new.editor
             .update(cx, |state, cx| state.set_selected_range(selected, cx));
         let new = Tab {
+            looked: self.tabs[ix].looked,
             unsaved: self.tabs[ix].unsaved.take(),
             scroll: Some(scroll),
             ..new
@@ -387,7 +405,7 @@ impl Ide {
         // The file keeps the name for this program; Run writes the text to it.
         let _ = std::fs::write(&path, text);
         let format = Format {
-            encoding: crate::files::Encoding::Utf8,
+            encoding: Encoding::Utf8,
             ..Format::default()
         };
         let tab = self.make_tab(path, false, text, format, window, cx);
@@ -430,6 +448,12 @@ impl Ide {
 
     /// Brings a tab to the front, gives it the keys, and makes the status line about it.
     pub(super) fn bring_to_front(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.put_in_front(ix, cx);
+        self.give_keys(self.tab().editor.focus_handle(cx), window, cx);
+    }
+
+    /// Brings a tab to the front, and makes the status line about it. The keys stay where they are.
+    fn put_in_front(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.front = ix;
         self.go_to_line = None;
         self.rename = None;
@@ -442,7 +466,6 @@ impl Ide {
             let editor = self.tabs[ix].editor.clone();
             editor.update(cx, |state, cx| state.set_scroll_y_f64(scroll, cx));
         }
-        self.give_keys(self.tab().editor.focus_handle(cx), window, cx);
         if !matches!(
             self.status,
             Status::Building | Status::Running(_) | Status::Undebugged(..) | Status::Stopped(_)
@@ -450,6 +473,7 @@ impl Ide {
             self.status = self.live_status();
         }
         self.show_versions(cx);
+        self.ask_sections(cx);
         self.keep_soon(cx);
         cx.notify();
     }
@@ -470,9 +494,29 @@ impl Ide {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let from = Some(self.here(cx));
-        let utf_16 = false;
-        self.open_file(path, Jump { at, utf_16, from }, window, cx);
+        let jump = Jump {
+            at,
+            ..Jump::leaving(self.here(cx))
+        };
+        self.open_file(path, jump, window, cx);
+    }
+
+    /// Shows a file in the reused tab, unless it has one, and leaves the keys where they are: a click in the tree.
+    pub(super) fn look_at_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let jump = Jump {
+            look: true,
+            ..Jump::leaving(self.here(cx))
+        };
+        self.open_file(path, jump, window, cx);
+    }
+
+    /// The tab `id` stays: the next click in the tree takes another one.
+    pub(super) fn keep_tab(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(ix) = self.index_of(id).filter(|ix| self.tabs[*ix].looked) {
+            self.tabs[ix].looked = false;
+            self.keep_soon(cx);
+            cx.notify();
+        }
     }
 
     /// Goes to a place the language server gave, as [`Ide::go_to_file`] does.
@@ -480,9 +524,15 @@ impl Ide {
         let jump = Jump {
             at: Some(at),
             utf_16: true,
-            from: Some(self.here(cx)),
+            ..Jump::leaving(self.here(cx))
         };
         self.open_file(path, jump, window, cx);
+    }
+
+    /// [`Ide::go_to_found`] for the window's tests.
+    #[cfg(test)]
+    pub(crate) fn go_to_definition_for_test(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to_found(path, (0, 0), window, cx);
     }
 
     /// Shows the file `path`: its tab when it is open, else a new one. A file that cannot be read changes nothing but
@@ -494,6 +544,11 @@ impl Ide {
     /// [`Ide::open_file`], as a task that ends when the file is shown.
     fn opening_file(&mut self, path: PathBuf, jump: Jump, window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
         if let Some(ix) = self.tab_of(&path) {
+            // A file that is opened stays. Go Back and a move within the file in front open nothing.
+            let moves = jump.from.is_none() || (ix == self.front && jump.at.is_some());
+            if !jump.look && !moves {
+                self.keep_tab(self.tabs[ix].id, cx);
+            }
             self.arrive(ix, jump, window, cx);
             return Task::ready(());
         }
@@ -584,24 +639,48 @@ impl Ide {
     ) {
         self.remember_recent(&path);
         let ix = match self.tab_of(&path) {
-            Some(ix) => ix,
+            Some(ix) => {
+                // The first click of a double-click has shown it meanwhile.
+                if !jump.look && jump.from.is_some() {
+                    self.keep_tab(self.tabs[ix].id, cx);
+                }
+                ix
+            }
             None => {
-                let tab = self.file_tab(path, file, declared, window, cx);
+                let mut tab = self.file_tab(path, file, declared, window, cx);
+                tab.looked = jump.look;
+                if jump.made && !declared.is_some_and(|declared| declared.declared) {
+                    tab.fresh = true;
+                    tab.format.encoding = Encoding::Utf8;
+                    tab.saved.1 = tab.format;
+                    if let Some(document) = &tab.document {
+                        document.set_encoding(Encoding::Utf8);
+                    }
+                }
                 self.add_tab(tab)
             }
         };
         self.arrive(ix, jump, window, cx);
     }
 
-    /// Adds a tab at the end, or in the place of the program the IDE started with when that was never changed.
-    /// Gives its index.
+    /// Adds a tab at the end, or in the place of the program the IDE started with when that was never changed. One for a
+    /// file that is looked at takes the place of the one looked at before, which is not among the closed ones: Go Back
+    /// returns to it. Gives the new tab's index.
     pub(super) fn add_tab(&mut self, tab: Tab) -> usize {
         let unused = |tab: &Tab| tab.started && !tab.named && !tab.changed();
-        match self.tabs.iter().position(unused) {
+        let reused = |old: &Tab| tab.looked && old.looked && !old.changed();
+        let place = self.tabs.iter().position(reused);
+        if tab.looked {
+            // There is one at most.
+            self.tabs.iter_mut().for_each(|tab| tab.looked = false);
+        }
+        match place.or_else(|| self.tabs.iter().position(unused)) {
             Some(ix) => {
                 let old = std::mem::replace(&mut self.tabs[ix], tab);
-                self.places.gone(&old.path);
-                self.breakpoints.forget(&old.path);
+                if !old.named {
+                    self.places.gone(&old.path);
+                    self.breakpoints.forget(&old.path);
+                }
                 if let Some(document) = old.document {
                     document.close();
                 }
@@ -620,7 +699,11 @@ impl Ide {
             // The scroll position of the last session counts more than the place to go to.
             self.tabs[ix].scroll = None;
         }
-        self.bring_to_front(ix, window, cx);
+        if jump.look {
+            self.put_in_front(ix, cx);
+        } else {
+            self.bring_to_front(ix, window, cx);
+        }
         if let Some((line, mut column)) = jump.at {
             if jump.utf_16 {
                 let text = self.tab().editor.read(cx).value();
@@ -628,8 +711,11 @@ impl Ide {
             }
             self.put_cursor((line, column), window, cx);
         }
-        // The program jumped from may be the untouched first one, whose place this tab has taken.
-        if let Some(from) = jump.from.filter(|from| self.tab_of(&from.path).is_some()) {
+        // The program jumped from may be the untouched first one, whose place this tab has taken. A file whose tab was
+        // reused is opened again by Go Back.
+        let there =
+            |from: &Place| self.tab_of(&from.path).is_some() || !from.path.starts_with(&self.setup.untitled_folder);
+        if let Some(from) = jump.from.filter(there) {
             let to = self.here(cx);
             self.places.jump(from, to);
         }
@@ -637,7 +723,10 @@ impl Ide {
 
     /// Goes to another tab, as a click on it does.
     pub(super) fn go_to_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if ix != self.front && ix < self.tabs.len() {
+        if ix == self.front {
+            // The keys may be in the tree.
+            self.give_keys(self.tab().editor.focus_handle(cx), window, cx);
+        } else if ix < self.tabs.len() {
             let from = self.here(cx);
             self.arrive(ix, Jump::leaving(from), window, cx);
         }
@@ -721,9 +810,13 @@ impl Ide {
         self.recent_files = self.recent.list();
     }
 
-    /// Takes a file that is gone off the recent ones.
-    fn forget(&mut self, path: &Path) {
-        if self.recent_files.iter().any(|recent| same_path(recent, path)) {
+    /// Takes a file that is gone off the recent ones, or the files of a folder.
+    pub(super) fn forget(&mut self, path: &Path) {
+        if self
+            .recent_files
+            .iter()
+            .any(|recent| moved(recent, path, path).is_some())
+        {
             self.recent.remove(path);
             self.recent_files = self.recent.list();
         }
@@ -764,7 +857,7 @@ impl Ide {
     }
 
     /// Removes a tab. The last one leaves a new, empty program.
-    fn remove_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn remove_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.index_of(id) else { return };
         if self.tabs.len() == 1 {
             let empty = self.new_tab("", true, window, cx);

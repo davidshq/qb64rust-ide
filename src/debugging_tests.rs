@@ -886,7 +886,7 @@ fn the_caller_shows_its_line_and_its_variables(cx: &mut TestAppContext) {
     let game = Game::open(cx);
     game.start_with_values(cx, 42);
     game.stop_in_show(cx, 3);
-    assert_eq!(game.panels(cx), "Call Stack, Variables");
+    assert_eq!(game.panels(cx), "Run and Debug, Variables");
     assert_eq!(
         game.calls(cx),
         ["SUB show, turn.bm line 3", "Main module, game.bas line 3"]
@@ -1097,7 +1097,7 @@ fn a_value_is_changed_by_typing_another(cx: &mut TestAppContext) {
     game.fixture.with(cx, |window, cx| window.input("7", cx));
     game.press(cx, "escape");
     assert_eq!(*total.lock().unwrap(), 4000);
-    assert_eq!(game.panels(cx), "Call Stack, Variables");
+    assert_eq!(game.panels(cx), "Run and Debug, Variables");
 
     // The arrows go to the next row, which has parts and opens.
     game.press(cx, "down");
@@ -1143,7 +1143,7 @@ fn the_panels_are_as_before_once_the_program_ended(cx: &mut TestAppContext) {
     game.start(cx);
     assert_eq!(game.panels(cx), before);
     game.stop(cx, 4);
-    assert_eq!(game.panels(cx), "Call Stack, Variables");
+    assert_eq!(game.panels(cx), "Run and Debug, Variables");
     game.end(cx, 0);
     assert_eq!(game.panels(cx), before);
 }
@@ -1156,12 +1156,20 @@ fn a_tab_chosen_at_a_stop_stays(cx: &mut TestAppContext) {
     game.stop(cx, 4);
     game.fixture.choose(cx, "File", "History of This File");
     assert_eq!(game.tabs(cx, "right-tabs"), "Help, History, Variables, Watch");
-    assert_eq!(game.tabs(cx, "left-tabs"), "Files, SUBs, Breakpoints, Call Stack");
     game.end(cx, 0);
     assert_eq!(game.panels(cx), "Files, History");
     assert_eq!(game.tabs(cx, "right-tabs"), "Help, History");
-    game.fixture.choose(cx, "View", "Breakpoints");
-    assert_eq!(game.tabs(cx, "left-tabs"), "Files, SUBs, Breakpoints");
+    // The view is there without a program too, and then stays.
+    game.fixture.choose(cx, "View", "Run and Debug");
+    let says = game.fixture.text_in(cx, "left-panel");
+    assert!(
+        says.contains("No program runs") && says.contains("No breakpoint"),
+        "{says}"
+    );
+    game.start(cx);
+    game.stop(cx, 4);
+    game.end(cx, 0);
+    assert_eq!(game.panels(cx), "Run and Debug, History");
 }
 
 #[gpui_kit::test]
@@ -1169,7 +1177,7 @@ fn a_panel_that_the_user_closed_stays_closed(cx: &mut TestAppContext) {
     let game = Game::open(cx);
     game.start(cx);
     game.stop(cx, 4);
-    game.fixture.with(cx, |window, cx| window.click("close-left", cx));
+    game.fixture.with(cx, |window, cx| window.click("icon-debug", cx));
     game.press(cx, "f10");
     game.stop(cx, 5);
     assert_eq!(game.panels(cx), "closed, Variables");
@@ -1178,17 +1186,17 @@ fn a_panel_that_the_user_closed_stays_closed(cx: &mut TestAppContext) {
     assert_eq!(game.panels(cx), "closed, closed");
     game.start(cx);
     game.stop(cx, 4);
-    assert_eq!(game.panels(cx), "Call Stack, Variables");
+    assert_eq!(game.panels(cx), "Run and Debug, Variables");
 }
 
 /// The call stack that a stop opened does not open the left panel at the next start.
 #[gpui_kit::test]
 fn a_panel_closed_before_the_stop_is_closed_at_the_next_start(cx: &mut TestAppContext) {
     let game = Game::open(cx);
-    game.fixture.with(cx, |window, cx| window.click("close-left", cx));
+    game.fixture.with(cx, |window, cx| window.click("icon-files", cx));
     game.start(cx);
     game.stop(cx, 4);
-    assert_eq!(game.panels(cx), "Call Stack, Variables");
+    assert_eq!(game.panels(cx), "Run and Debug, Variables");
     let fixture = game.fixture.restart(cx);
     assert!(!shown(&fixture, cx, "left-panel"));
 }
@@ -1197,7 +1205,7 @@ fn a_panel_closed_before_the_stop_is_closed_at_the_next_start(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn a_panel_opened_at_a_stop_is_open_at_the_next_start(cx: &mut TestAppContext) {
     let game = Game::open(cx);
-    game.fixture.with(cx, |window, cx| window.click("close-left", cx));
+    game.fixture.with(cx, |window, cx| window.click("icon-files", cx));
     game.start(cx);
     game.stop(cx, 4);
     game.fixture.choose(cx, "View", "Files");
@@ -1212,7 +1220,7 @@ fn help_at_a_stop_leaves_the_tabs_of_the_values(cx: &mut TestAppContext) {
     game.start(cx);
     game.stop(cx, 5);
     game.press(cx, "f1");
-    assert_ne!(game.panels(cx), "Call Stack, Variables");
+    assert_ne!(game.panels(cx), "Run and Debug, Variables");
     assert_eq!(game.tabs(cx, "right-tabs"), "Help, History, Variables, Watch");
 }
 

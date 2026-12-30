@@ -1,4 +1,4 @@
-//! The Find Results tab: Find in Files with its boxes, the list it shares with Find All Uses, and Replace (design D8 to
+//! The Search view: Find in Files with its boxes, the list it shares with Find All Uses, and Replace (design D8 to
 //! D10 of the OpenSpec change `files-and-search`). The search itself is in `search.rs`.
 
 use std::path::{Path, PathBuf};
@@ -16,11 +16,11 @@ use gpui_kit::*;
 
 use super::tabs::Tab;
 use super::tools::{ClosedFile, count};
-use super::{BottomTab, Ide, Status};
+use super::{Ide, LeftTab, Status};
 use crate::edits::{self, Applied};
 use crate::files::{name_of, same_path};
 use crate::folder::contains;
-use crate::menus::FindInFiles;
+use crate::menus::{FindInFiles, ShowSearch};
 use crate::search::{End, Finder, Found, FoundFile, OpenText, Progress, Query, Scope, lines, search};
 
 /// A search that takes longer than this says how far it is.
@@ -32,11 +32,13 @@ const TICK: Duration = Duration::from_millis(250);
 /// The most files that Replace changes, since it opens them.
 const MOST_FILES: usize = 50;
 
-/// A row of the Find Results tab.
+/// A line that was found.
 pub struct Row {
-    /// The file, the line and the line's text.
-    pub label: String,
-    /// The bytes of the matches in the label.
+    /// What its file is called.
+    pub name: String,
+    /// The line's text.
+    pub text: String,
+    /// The bytes of the matches in the text.
     pub marks: Vec<std::ops::Range<usize>>,
     /// The file.
     pub path: PathBuf,
@@ -46,7 +48,14 @@ pub struct Row {
     pub column: u32,
 }
 
-/// The list in the Find Results tab.
+impl Row {
+    /// The file, the line and the line's text.
+    fn label(&self) -> String {
+        format!("{}, line {}: {}", self.name, self.line + 1, self.text)
+    }
+}
+
+/// The list in the Search view.
 pub struct Results {
     /// What was looked for, and how much was found.
     pub title: String,
@@ -91,7 +100,7 @@ impl Drop for Searching {
     }
 }
 
-/// What the Find Results tab holds.
+/// What the Search view holds.
 pub struct FindFiles {
     /// The box for the text to find.
     text: Entity<InputState>,
@@ -180,7 +189,13 @@ struct ReplaceButton {
 }
 
 impl Ide {
-    /// Ctrl+Shift+F: opens the Find Results tab with the keys in its box, to search the whole folder.
+    /// View, Search, and the view's icon: shows the view as it was left, with the keys in its box.
+    pub(super) fn show_search(&mut self, _: &ShowSearch, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_left(LeftTab::Search, cx);
+        self.give_keys(self.find.text.focus_handle(cx), window, cx);
+    }
+
+    /// Ctrl+Shift+F: opens the Search view with the keys in its box, to search the whole folder.
     pub(super) fn find_in_files(&mut self, _: &FindInFiles, window: &mut Window, cx: &mut Context<Self>) {
         self.find.only = None;
         self.open_find(window, cx);
@@ -192,7 +207,7 @@ impl Ide {
         self.open_find(window, cx);
     }
 
-    /// Opens the tab. Its box gets the selected text when that is within a line, else the text last searched for.
+    /// Opens the view. Its box gets the selected text when that is within a line, else the text last searched for.
     fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.tab().editor.read(cx);
         let selected = state.value()[state.selected_range()].to_string();
@@ -208,8 +223,7 @@ impl Ide {
             }
             state.select_all(window, cx);
         });
-        self.show_bottom(BottomTab::FindResults, cx);
-        self.give_keys(self.find.text.focus_handle(cx), window, cx);
+        self.show_search(&ShowSearch, window, cx);
     }
 
     /// The folder to search, and the only one in it when the user chose one. That one counts while it is in the folder.
@@ -321,13 +335,10 @@ impl Ide {
                 (None, _) => with_folder(&file.path),
             };
             for line in &file.lines {
-                let before = format!("{name}, line {}: ", line.number + 1);
-                let marks = line.marks.iter();
                 rows.push(Row {
-                    marks: marks
-                        .map(|mark| before.len() + mark.start..before.len() + mark.end)
-                        .collect(),
-                    label: before + &line.text,
+                    name: name.clone(),
+                    marks: line.marks.clone(),
+                    text: line.text.clone(),
                     path: file.path.clone(),
                     line: line.number,
                     column: line.columns[0].start,
@@ -521,7 +532,7 @@ impl Ide {
         cx.notify();
     }
 
-    /// The Find Results tab.
+    /// The Search view.
     pub(super) fn render_find(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let place = format!("in {}", self.search_place());
@@ -529,7 +540,7 @@ impl Ide {
             .flex_wrap()
             .gap_x_3()
             .gap_y_1()
-            .child(div().w(px(BOX_WIDTH)).child(Input::new(&self.find.text).small()))
+            .child(div().w_full().child(Input::new(&self.find.text).small()))
             .child(
                 Checkbox::new("match-case")
                     .small()
@@ -556,7 +567,7 @@ impl Ide {
                 .flex_wrap()
                 .gap_x_3()
                 .gap_y_1()
-                .child(div().w(px(BOX_WIDTH)).child(Input::new(&self.find.new).small()))
+                .child(div().w_full().child(Input::new(&self.find.new).small()))
                 .child(
                     Button::new("replace-found")
                         .small()
@@ -572,8 +583,11 @@ impl Ide {
         let below = if let Some(searching) = slow {
             let looked = searching.progress.looked.load(Ordering::Relaxed);
             let looked = format!("Searching: looked in {} so far", count(looked, "file"));
+            // In a narrow panel the button stands below the text.
             h_flex()
-                .gap_3()
+                .flex_wrap()
+                .gap_x_3()
+                .gap_y_1()
                 .child(says("find-title", looked, muted))
                 .child(
                     Button::new("stop-search")
@@ -604,31 +618,50 @@ impl Ide {
             .into_any_element()
     }
 
-    /// The rows of the list, each a button that goes to its line. Only those in view are drawn.
+    /// The rows of the list, each a button that goes to its line, under the names of their files. Only those in view are
+    /// drawn.
     fn render_rows(&self, rows: &Rc<Vec<Row>>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let rows = rows.clone();
+        let muted = cx.theme().muted_foreground;
+        let mut shown = Vec::new();
+        for (ix, row) in rows.iter().enumerate() {
+            if ix == 0 || rows[ix - 1].path != row.path {
+                shown.push((ix, true));
+            }
+            shown.push((ix, false));
+        }
         uniform_list(
             "uses",
-            rows.len(),
+            shown.len(),
             cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
                 let mark = HighlightStyle {
                     font_weight: Some(FontWeight::BOLD),
                     color: Some(cx.theme().primary),
                     ..Default::default()
                 };
-                let row = |(ix, row): (usize, &Row)| {
-                    let marks = row.marks.iter().map(|range| (range.clone(), mark));
-                    h_flex().child(
-                        Button::new(("use", ix))
-                            .ghost()
-                            .small()
-                            .accessibility_label(row.label.clone())
-                            .child(StyledText::new(row.label.clone()).with_highlights(marks))
-                            .on_click(cx.listener(move |this, _, window, cx| this.go_to_row(ix, window, cx))),
-                    )
+                let line = |&(ix, is_name): &(usize, bool)| {
+                    let row = &rows[ix];
+                    if is_name {
+                        return div()
+                            .id(("use-file", ix))
+                            .test_support()
+                            .aria_label(row.name.clone())
+                            .child(Label::new(row.name.clone()).text_sm().text_color(muted))
+                            .into_any_element();
+                    }
+                    let number = format!("{}: ", row.line + 1);
+                    let marks = row.marks.iter();
+                    let marks = marks.map(|range| (number.len() + range.start..number.len() + range.end, mark));
+                    let marks: Vec<_> = marks.collect();
+                    let button = Button::new(("use", ix))
+                        .ghost()
+                        .small()
+                        .accessibility_label(row.label())
+                        .child(StyledText::new(number + &row.text).with_highlights(marks))
+                        .on_click(cx.listener(move |this, _, window, cx| this.go_to_row(ix, window, cx)));
+                    h_flex().pl_2().child(button).into_any_element()
                 };
-                let shown = range.filter_map(|ix| Some((ix, rows.get(ix)?)));
-                shown.map(row).collect::<Vec<_>>()
+                shown.get(range).into_iter().flatten().map(line).collect::<Vec<_>>()
             }),
         )
         .track_scroll(&self.find.list_scroll)
@@ -647,9 +680,6 @@ impl Ide {
         self.find.new.clone()
     }
 }
-
-/// The width of the two boxes.
-const BOX_WIDTH: f32 = 260.;
 
 /// Why a program never saved cannot be gone to or changed any more.
 const NOT_THERE: &str = "a program that was never saved is not open any more; search again";

@@ -57,10 +57,17 @@ actions!(
         ShowFiles,
         OpenFolder,
         CloseFolder,
+        CloseNameBox,
+        DeleteFile,
+        CutFile,
+        CopyFile,
+        PasteFile,
         Rename,
         CloseRename,
         FindUses,
         FindInFiles,
+        FindFile,
+        CloseFindName,
         FormatFile,
         ParameterHint,
         ToggleComment,
@@ -74,14 +81,15 @@ actions!(
         NormalText,
         ToggleBreakpoint,
         RemoveBreakpoints,
-        ShowBreakpoints,
+        ShowDebug,
+        ShowSearch,
+        ToggleToolbar,
         StepOver,
         StepInto,
         StepOut,
         RunToCursor,
         PauseProgram,
         StopAtErrors,
-        ShowCallStack,
         ShowVariables,
         ShowWatch,
         WatchName,
@@ -127,6 +135,12 @@ pub const VALUE_BOX_CONTEXT: &str = "IdeValueBox";
 /// The key context of the tree of files, where Enter opens the chosen one.
 pub const FILES_CONTEXT: &str = "IdeFiles";
 
+/// The key context of the box for a file's name in the tree, where Esc closes it.
+pub const FILE_NAME_CONTEXT: &str = "IdeFileName";
+
+/// The key context of the box that finds a file by its name, where Esc empties it.
+pub const FIND_NAME_CONTEXT: &str = "IdeFindName";
+
 /// What a program that runs with the debugger does, as far as the menus depend on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Debugging {
@@ -171,6 +185,8 @@ pub struct MenuState {
     pub stops_at_errors: bool,
     /// Whether the debugged program has stopped once, which its tabs wait for.
     pub has_stopped: bool,
+    /// Whether the toolbar is shown.
+    pub toolbar: bool,
 }
 
 /// Binds the keys. Called once, before the window opens.
@@ -225,7 +241,15 @@ fn bind_keys(cx: &mut App) {
         // The keys of the code tools are VS Code's (design D1 of `code-tools`).
         KeyBinding::new(if mac { "cmd-shift-o" } else { "ctrl-shift-o" }, ShowSubs, None),
         KeyBinding::new(if mac { "cmd-shift-e" } else { "ctrl-shift-e" }, ShowFiles, None),
+        KeyBinding::new(if mac { "cmd-shift-d" } else { "ctrl-shift-d" }, ShowDebug, None),
         KeyBinding::new("enter", OpenRow, Some(FILES_CONTEXT)),
+        KeyBinding::new("delete", DeleteFile, Some(FILES_CONTEXT)),
+        KeyBinding::new(if mac { "cmd-x" } else { "ctrl-x" }, CutFile, Some(FILES_CONTEXT)),
+        KeyBinding::new(if mac { "cmd-c" } else { "ctrl-c" }, CopyFile, Some(FILES_CONTEXT)),
+        KeyBinding::new(if mac { "cmd-v" } else { "ctrl-v" }, PasteFile, Some(FILES_CONTEXT)),
+        KeyBinding::new("escape", CloseNameBox, Some(FILE_NAME_CONTEXT)),
+        KeyBinding::new(if mac { "cmd-p" } else { "ctrl-p" }, FindFile, None),
+        KeyBinding::new("escape", CloseFindName, Some(FIND_NAME_CONTEXT)),
         KeyBinding::new(if mac { "cmd-shift-f" } else { "ctrl-shift-f" }, FindInFiles, None),
         KeyBinding::new("f2", Rename, None),
         KeyBinding::new("escape", CloseRename, Some(RENAME_CONTEXT)),
@@ -255,6 +279,12 @@ fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", NextPlace, Some(&filling)),
         KeyBinding::new("shift-tab", PreviousPlace, Some(&filling)),
+    ]);
+    // The same for the arrows, which choose one of the files found.
+    let finding = format!("{FIND_NAME_CONTEXT} > Input");
+    cx.bind_keys([
+        KeyBinding::new("up", PreviousRow, Some(&finding)),
+        KeyBinding::new("down", NextRow, Some(&finding)),
     ]);
 }
 
@@ -340,6 +370,7 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
                 MenuItem::action("Replace…", input::Replace),
                 MenuItem::action("Find in Files…", FindInFiles),
                 MenuItem::action("Find All Uses", FindUses),
+                MenuItem::action("Find a File…", FindFile),
                 MenuItem::separator(),
                 MenuItem::action("Go to Line…", GoToLine),
                 MenuItem::action("Go Back", GoBack),
@@ -350,13 +381,15 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
             "View",
             vec![
                 MenuItem::action("Files", ShowFiles),
-                MenuItem::action("SUBs", ShowSubs),
-                MenuItem::action("Breakpoints", ShowBreakpoints),
-                MenuItem::action("Call Stack", ShowCallStack).disabled(!state.has_stopped),
+                MenuItem::action("Outline", ShowSubs),
+                MenuItem::action("Search", ShowSearch),
+                MenuItem::action("Run and Debug", ShowDebug),
                 MenuItem::action("Variables", ShowVariables).disabled(!state.has_stopped),
                 MenuItem::action("Watch", ShowWatch).disabled(!state.has_stopped),
                 MenuItem::action("Problems", ShowProblems),
                 MenuItem::action("Output", ShowOutput),
+                MenuItem::separator(),
+                MenuItem::action("Toolbar", ToggleToolbar).checked(state.toolbar),
                 MenuItem::separator(),
                 MenuItem::action("Next Tab", NextTab),
                 MenuItem::action("Previous Tab", PreviousTab),

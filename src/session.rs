@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::files::{Format, name_of, same_path, write_whole};
+use crate::files::{Format, moved, name_of, same_path, write_whole};
 
 /// The number of the folder's format, for a later IDE that changes it.
 const VERSION: u32 = 1;
@@ -46,6 +46,8 @@ pub struct TabState {
     pub started: bool,
     /// Whether the line that declares UTF-8 was added already.
     pub declared: bool,
+    /// Whether it is the tab that clicks in the tree reuse.
+    pub looked: bool,
     /// How it is written.
     pub format: Format,
     /// How the file on disk is written, which differs after a conversion that is not saved.
@@ -105,6 +107,8 @@ pub struct State {
     pub panels: [Option<f32>; 3],
     /// Whether the left panel was closed. It is open at a start otherwise.
     pub left_closed: bool,
+    /// Whether the Outline below the tree was open.
+    pub outline_open: bool,
     /// The folder the user opened.
     pub folder: Option<PathBuf>,
 }
@@ -147,6 +151,7 @@ impl State {
             window: part(&value, "window", &mut lost),
             panels: part(&value, "panels", &mut lost),
             left_closed: part(&value, "left_closed", &mut lost),
+            outline_open: part(&value, "outline_open", &mut lost),
             folder: part(&value, "folder", &mut lost),
         };
         Ok((state, lost))
@@ -168,6 +173,8 @@ pub struct Restored {
     pub panels: [Option<f32>; 3],
     /// Whether the left panel stays closed.
     pub left_closed: bool,
+    /// Whether the Outline is open.
+    pub outline_open: bool,
     /// The folder the user had opened.
     pub folder: Option<PathBuf>,
     /// What could not be read, as sentences for the status line.
@@ -290,6 +297,7 @@ impl Session {
                     restored.window = state.window;
                     restored.panels = state.panels;
                     restored.left_closed = state.left_closed;
+                    restored.outline_open = state.outline_open;
                     restored.folder = state.folder;
                     restored.tabs = state
                         .tabs
@@ -469,15 +477,24 @@ impl Recent {
         self.write(&list);
     }
 
-    /// Takes `path` off the list.
+    /// Takes `path` off the list, with what is in it when it is a folder.
     pub fn remove(&self, path: &Path) {
         self.write(&self.without(path));
     }
 
-    /// The list without `path`.
+    /// The file or the folder `old` was renamed to `new`.
+    pub fn renamed(&self, old: &Path, new: &Path) {
+        let list = self.list();
+        if list.iter().any(|path| moved(path, old, new).is_some()) {
+            let to = |path: PathBuf| moved(&path, old, new).unwrap_or(path);
+            self.write(&list.into_iter().map(to).collect::<Vec<_>>());
+        }
+    }
+
+    /// The list without `path` and what is in it.
     fn without(&self, path: &Path) -> Vec<PathBuf> {
         let mut list = self.list();
-        list.retain(|other| !same_path(other, path));
+        list.retain(|other| moved(other, path, path).is_none());
         list
     }
 

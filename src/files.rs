@@ -167,6 +167,34 @@ pub fn decode(bytes: &[u8], encoding: Encoding) -> (String, Format) {
     (text, Format { encoding, ending, mark })
 }
 
+/// The bytes of the file `bytes`, whose text was `old`, once its text is `new`. Lines that did not change keep their
+/// bytes, and the others their own ending, which may not be the one that most lines have.
+pub fn encode_lines(bytes: &[u8], format: Format, old: &str, new: &str) -> Result<Vec<u8>, Unfit> {
+    let mark: &[u8] = if format.mark { &MARK } else { &[] };
+    let lines: Vec<&[u8]> = bytes[mark.len()..].split(|byte| *byte == b'\n').collect();
+    let (old, new_lines): (Vec<&str>, Vec<&str>) = (old.split('\n').collect(), new.split('\n').collect());
+    if lines.len() != old.len() || lines.len() != new_lines.len() {
+        return encode(new, format);
+    }
+    let plain = Format { mark: false, ..format };
+    let mut written = mark.to_vec();
+    for (ix, line) in lines.iter().enumerate() {
+        if ix > 0 {
+            written.push(b'\n');
+        }
+        if old[ix] == new_lines[ix] {
+            written.extend_from_slice(line);
+            continue;
+        }
+        let fits = encode(new_lines[ix], plain).map_err(|unfit| Unfit { line: ix + 1, ..unfit });
+        written.extend(fits?);
+        if ix + 1 < lines.len() && line.ends_with(b"\r") {
+            written.push(b'\r');
+        }
+    }
+    Ok(written)
+}
+
 /// A character that an encoding does not hold, and its line, counted from 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unfit {
@@ -347,6 +375,18 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     a == b || path_key(a) == path_key(b)
 }
 
+/// Where `path` is once the file or the folder `old` has become `new`; `None` when it is not that one, nor in it.
+pub fn moved(path: &Path, old: &Path, new: &Path) -> Option<PathBuf> {
+    let above = path.ancestors().find(|above| same_path(above, old))?;
+    let rest = path.strip_prefix(above).ok()?;
+    // Joining nothing would add a separator.
+    Some(if rest.as_os_str().is_empty() {
+        new.to_path_buf()
+    } else {
+        new.join(rest)
+    })
+}
+
 /// A file's name without its folder, for a message.
 pub fn name_of(path: &Path) -> String {
     path.file_name().map_or_else(
@@ -402,6 +442,37 @@ mod tests {
             ending,
             mark: false,
         }
+    }
+
+    #[test]
+    fn what_is_in_a_moved_folder_moves_along() {
+        let to = |path: &str| moved(Path::new(path), Path::new("game/rules"), Path::new("game/law"));
+        assert_eq!(to("game/rules"), Some("game/law".into()));
+        assert_eq!(
+            to("game/rules/army/a.bm"),
+            Some(Path::new("game/law").join("army/a.bm"))
+        );
+        assert_eq!(to("game/rules2/a.bm"), None);
+        assert_eq!(to("game"), None);
+        #[cfg(windows)]
+        assert_eq!(to("GAME\\Rules\\a.bm"), Some(Path::new("game/law").join("a.bm")));
+    }
+
+    /// `é` is the byte 0x82 in code page 437, and the lines have both endings.
+    #[test]
+    fn only_the_changed_line_gets_other_bytes() {
+        let bytes = b"PRINT \"\x82\"\r\n'a\n'b\r\n'c";
+        let (text, format) = decode(bytes, Encoding::Cp437);
+        let new = text.replace("'a", "'aa").replace("'b", "'\u{e9}").replace("'c", "'cc");
+        let written = encode_lines(bytes, format, &text, &new).ok().unwrap();
+        assert_eq!(written, b"PRINT \"\x82\"\r\n'aa\n'\x82\r\n'cc");
+        let unfit = encode_lines(bytes, format, &text, &text.replace("'b", "'\u{4e2d}"));
+        assert_eq!(unfit.err().map(|unfit| unfit.line), Some(3));
+
+        let bytes = b"\xef\xbb\xbf'a\n'b\n";
+        let (text, format) = decode(bytes, Encoding::Utf8);
+        let written = encode_lines(bytes, format, &text, &text.replace("'a", "'\u{e9}"));
+        assert_eq!(written.ok().unwrap(), "\u{feff}'\u{e9}\n'b\n".as_bytes());
     }
 
     /// What the server answers for a declared encoding.
