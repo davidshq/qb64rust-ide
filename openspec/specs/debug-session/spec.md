@@ -94,7 +94,7 @@ on at first and kept for the next start of the IDE.
 
 ### Requirement: The call stack
 
-While the program is stopped, the Call Stack tab of the left panel SHALL list the SUBs and FUNCTIONs that run, the
+While the program is stopped, the Run and Debug view SHALL list the SUBs and FUNCTIONs that run, the
 innermost first, each with its file and line. A click on one SHALL show its line and its variables.
 
 #### Scenario: The caller

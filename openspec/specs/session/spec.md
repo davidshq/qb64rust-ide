@@ -127,3 +127,13 @@ is gone, the IDE SHALL start as if none was opened, and the status line SHALL sa
 #### Scenario: The folder is gone
 - **WHEN** `games` was deleted while the IDE was closed
 - **THEN** the IDE starts with its files, and the status line says that the folder `games` is gone
+
+### Requirement: The reused tab comes back as one
+
+The tab that clicks in the tree reuse SHALL be open at the next start too, and SHALL still be the one that the next
+click reuses.
+
+#### Scenario: The next start
+- **WHEN** `army.bm` is in the reused tab, and the user closes the IDE, starts it again and clicks `battle.bm` in the
+  tree
+- **THEN** `battle.bm` has taken the place of `army.bm`
